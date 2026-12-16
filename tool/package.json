@@ -1,0 +1,6 @@
+{
+  "name":"online-drive-source-checks",
+  "private":true,
+  "scripts":{"test":"node --test admin.test.js"},
+  "devDependencies":{"playwright-core":"1.66.0"}
+}

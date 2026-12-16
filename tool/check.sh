@@ -12,3 +12,4 @@ dart analyze lib test tool/check_fare.dart
 flutter test
 python3 tool/test_platforms.py
 firebase emulators:exec --project demo-online-drive --only auth,firestore,database 'GCLOUD_PROJECT=demo-online-drive node tool/emulator.js'
+npm test --prefix tool

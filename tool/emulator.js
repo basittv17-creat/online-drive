@@ -15,21 +15,24 @@ async function main(){
   assert.equal(process.env.GCLOUD_PROJECT,project)
   process.env.FUNCTIONS_EMULATOR='true'
   const {drive,cleanup,disconnect}=require('../functions/index')
+  const express=require('../functions/node_modules/express')
+  const http=require('node:http').createServer(express().use(express.json()).post('/',drive))
+  await new Promise(resolve=>http.listen(0,'127.0.0.1',resolve))
+  http.unref()
+  const url='http://127.0.0.1:'+http.address().port
+  const denied=await post(url,{data:{op:'view'}})
+  assert.equal(denied.error.status,'UNAUTHENTICATED')
   const db=admin.firestore()
   await db.doc('config/main').set(require('../functions/pilot').config)
   async function account(role){
     const {idToken,localId}=await post(authUrl,{returnSecureToken:true})
     assert.ok(idToken)
-    const token=await admin.auth().verifyIdToken(idToken)
-    const call=async(op,args={})=>{
-      try{return {result:await drive.run({auth:{uid:token.uid,token},data:{op,...args}})}}
-      catch(error){return {error:error.message}}
-    }
+    const call=async(op,args={})=>post(url,{data:{op,...args}},idToken)
     const profile={name:role,role,city:'PK_LHE',service:'PK_LHE',vehicle:'car'}
     assert.ok((await call('register',profile)).result)
-    const url='http://'+fsHost+'/v1/projects/'+project+'/databases/(default)/documents/users/'+localId
+    const profileUrl='http://'+fsHost+'/v1/projects/'+project+'/databases/(default)/documents/users/'+localId
     for(const method of ['GET','PATCH']){
-      const res=await fetch(url,{method,headers:{Authorization:'Bearer '+idToken,'Content-Type':'application/json'},
+      const res=await fetch(profileUrl,{method,headers:{Authorization:'Bearer '+idToken,'Content-Type':'application/json'},
         body:method==='PATCH'?'{"fields":{}}':undefined})
       assert.equal(res.status,403)
     }
@@ -74,6 +77,7 @@ async function main(){
   await assert.rejects(admin.auth().getUser(p.localId),{code:'auth/user-not-found'})
   console.log('Disconnect, reporting, deletion and anonymous access checks passed')
   console.log('Emulator transaction, isolation and revocation checks passed')
+  http.close()
   await admin.app().delete()
 }
 main().catch(e=>{console.error(e);process.exitCode=1})

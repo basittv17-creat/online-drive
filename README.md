@@ -6,15 +6,16 @@ International free ride booking platform. One anonymous installation selects one
 
 ## Local development
 
-Use Flutter 3.32.8 with Dart 3.8.1, Python 3.10+, Node 22, JDK 21 and a compatible Firebase CLI. Point FLUTTER_ROOT at the SDK. The toolchain can be installed independently of the repository.
+Use Flutter 3.32.8 with Dart 3.8.1, Python 3.10+, Node 22, JDK 21 and a compatible Firebase CLI. Point FLUTTER_ROOT at the SDK and CHROMIUM at your local Chromium binary for the isolated admin test. The toolchain can be installed independently of the repository.
 
 ```sh
 npm ci --prefix functions
+npm install --prefix tool
 flutter pub get
 bash tool/check.sh
 ```
 
-The checks exercise the pricing functions, UI, domain rules, template transformations and Firebase emulators. They do not request an app package. The emulator suite accepts only the demo project and loopback endpoints. The test harness verifies anonymous tokens through the Auth emulator, invokes the callable handler directly, checks Firestore and Realtime Database rules, and uses an in-process disconnect event and scheduled cleanup. The native template test runs on fixture copies.
+The checks exercise the pricing functions, UI, domain rules, template transformations and Firebase emulators. They do not request an app package. The emulator suite accepts only the demo project and loopback endpoints. The test harness verifies anonymous tokens through the Auth emulator, exercises the exported callable over loopback HTTP using Express, checks Firestore and Realtime Database rules, and uses an in-process disconnect event and scheduled cleanup. The native template test runs on fixture copies.
 
 For a disposable local API use `node functions/pilot.js`. It binds only to 127.0.0.1 port 8787 and resets when stopped. The mobile defaults are LOCAL=true, MAPS=false and HOST=127.0.0.1. The Android emulator host alias is 10.0.2.2. Use separate installations for each role. The sample cities exist only in the pilot adapter and test configuration. All offers require a driver action. The local protocol trusts the local caller, so never forward it or enter real personal information. The illustrated pin grid is marked as simulated. Unconfigured road distances are unavailable.
 
