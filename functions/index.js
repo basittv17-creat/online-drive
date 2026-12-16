@@ -58,7 +58,7 @@ exports.drive=onCall({secrets:paidRoutes?['ROUTES_KEY']:[],enforceAppCheck:!emul
             if(!order)q=q.orderBy(FieldPath.documentId())
             q=q.startAfter(cursor)
           }
-          const docs=(await tx.get(q.limit(n))).docs
+          const docs=(await tx.get(n==null?q:q.limit(n))).docs
           reads+=Math.max(1,docs.length)
           return docs.map(d=>({...d.data(),id:d.id}))
         },
@@ -140,7 +140,7 @@ exports.cleanup=onSchedule({schedule:'every 5 minutes',maxInstances:1},async()=>
   const now=Date.now(),c=settings((await ref('config/main').get()).data()||{})
   for(const d of (await db.collection('erasures').limit(20).get()).docs)await erase(d.id)
   for(const doc of (await db.collection('users').where('online','==',true).where('at','<=',now-c.fresh*1000).limit(300).get()).docs)
-    await doc.ref.update({online:false,pos:null},{lastUpdateTime:doc.updateTime}).catch(()=>{})
+    await doc.ref.update({online:false,pos:null,latBand:null},{lastUpdateTime:doc.updateTime}).catch(()=>{})
   for(const doc of (await db.collection('rides').where('state','==','searching').where('until','<=',now).limit(200).get()).docs){
     await db.runTransaction(async tx=>{
       const r=(await tx.get(doc.ref)).data()
@@ -163,6 +163,6 @@ exports.disconnect=onValueWritten('/connections/{uid}',async e=>{
   const user=ref('users/'+e.params.uid)
   await db.runTransaction(async tx=>{
     const u=(await tx.get(user)).data()
-    if(u?.session===previous)tx.update(user,{pos:null,online:false,session:null})
+    if(u?.session===previous)tx.update(user,{pos:null,latBand:null,online:false,session:null})
   })
 })

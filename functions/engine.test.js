@@ -163,3 +163,19 @@ test('owner paging reaches older reports and extra accounts without credentials 
   a.equal(new Set([...first.accounts,...second.accounts].map(x=>x.id)).size,106)
   a.ok(first.accounts.every(x=>!x.token&&!x.pos))
 })
+test('nearest driver wins even after the first 300 query records',async()=>{
+  const {rows,call,act,search,view}=await setup()
+  await act('cancel')
+  const driver=rows.get('users/d0')
+  for(let i=0;i<310;i++){
+    const id='extra'+i
+    rows.set('users/'+id,{...driver,id,pos:[31.55,74.35],latBand:3155})
+  }
+  rows.set('users/zLast',{...driver,id:'zLast',pos:[31.52001,74.35]})
+  await search()
+  const ride=rows.get('rides/'+(await view()).id)
+  a.equal(ride.invited.length,10)
+  a.ok(ride.invited.includes('zLast'))
+  await call('zLast','presence',{online:false})
+  a.equal(rows.get('users/zLast').latBand,null)
+})

@@ -85,6 +85,14 @@
         {
           "fieldPath": "online",
           "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ride",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "latBand",
+          "order": "ASCENDING"
         }
       ]
     }

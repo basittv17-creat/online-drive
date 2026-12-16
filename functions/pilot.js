@@ -16,10 +16,10 @@ function memory(){
             reports:[...copy.keys()].filter(k=>k.startsWith('reports/')).length}
         },
         list:(path,where,n,order,after)=>{const items=[...copy].filter(([k])=>k.startsWith(path+'/')).map(([k,v])=>({...v,id:k.split('/')[1]}))
-          .filter(v=>where.every(([k,op,a])=>op==='=='?v[k]===a:v[k]?.includes(a)))
+          .filter(v=>where.every(([k,op,a])=>op==='=='?v[k]===a:op==='>='?v[k]>=a:op==='<='?v[k]<=a:v[k]?.includes(a)))
           .sort((a,b)=>(order?b[order]-a[order]:0)||a.id.localeCompare(b.id))
           const start=after?items.findIndex(a=>a.id===after)+1:0
-          return items.slice(start,start+n)
+          return n==null?items.slice(start):items.slice(start,start+n)
         }
       },uid,x,t,admin)
       rows.clear();for(const [k,v] of copy)rows.set(k,v)

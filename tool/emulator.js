@@ -14,7 +14,7 @@ async function main(){
   const admin=require('../functions/node_modules/firebase-admin')
   assert.equal(process.env.GCLOUD_PROJECT,project)
   process.env.FUNCTIONS_EMULATOR='true'
-  const {drive,cleanup,disconnect}=require('../functions/index')
+  const {drive,cleanup,disconnect,alert}=require('../functions/index')
   const express=require('../functions/node_modules/express')
   const http=require('node:http').createServer(express().use(express.json()).post('/',drive))
   await new Promise(resolve=>http.listen(0,'127.0.0.1',resolve))
@@ -40,18 +40,31 @@ async function main(){
     return {call,localId}
   }
   const p=await account('passenger'),a=await account('driver'),b=await account('driver')
+  assert.ok((await a.call('token',{token:'emulator-fixture'})).result)
   const from=[31.52,74.35]
   for(const d of [a,b])assert.ok((await d.call('presence',{online:true,pos:from})).result)
   assert.ok((await p.call('search',{from,to:[31.54,74.34],vehicle:'car'})).result)
   const {id}=(await p.call('view')).result.ride
+  const queue=await db.collection('events').get()
+  assert.equal(queue.size,1)
+  const snapshot=queue.docs[0]
+  assert.deepEqual(Object.keys(snapshot.data()).sort(),['event','t','to'])
+  const event={data:snapshot,params:{event:snapshot.id}}
+  await Promise.all([alert.run(event),alert.run(event)])
+  assert.equal((await snapshot.ref.get()).exists,false)
   for(const d of [a,b])assert.ok((await d.call('offer',{id,version:1,price:30000})).result)
   const results=await Promise.all([a,b].map(d=>p.call('accept',{id,who:d.localId,price:30000,version:2})))
   assert.equal(results.filter(r=>r.result).length,1)
   const loser=results[0].result?b:a
   assert.ok((await loser.call('chat',{id,text:'denied'})).error)
+  const args={id,text:'fixture',nonce:'chat1'}
+  assert.ok((await p.call('chat',args)).result)
+  assert.ok((await p.call('chat',args)).result)
+  assert.equal((await p.call('view')).result.ride.messages.length,1)
   assert.ok((await p.call('cancel',{id})).result)
+  assert.ok((await p.call('chat',args)).error)
   const row=(await db.doc('rides/'+id).get()).data()
-  assert.equal(row.from,null);assert.equal(row.state,'cancelled')
+  assert.deepEqual(row.messages,[]);assert.equal(row.from,null);assert.equal(row.state,'cancelled')
   const answered=results[0].result?a:b
   assert.ok((await p.call('report',{id,text:'fixture'})).result)
   assert.ok((await p.call('block',{id})).result)
@@ -61,6 +74,7 @@ async function main(){
   assert.equal((await answered.call('view')).result.online,true)
   await disconnected('new')
   assert.equal((await answered.call('view')).result.online,false)
+  assert.equal((await db.doc('users/'+answered.localId).get()).data().latBand,null)
   if(process.env.FIREBASE_DATABASE_EMULATOR_HOST){
     assert.equal(process.env.FIREBASE_DATABASE_EMULATOR_HOST,'127.0.0.1:9000')
     const url='http://127.0.0.1:9000/connections/'+p.localId+'.json?ns='+project+'-default-rtdb'

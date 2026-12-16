@@ -58,7 +58,7 @@ async function run(db,id,x,t,admin=false){
     if(x.target){
       const a=await user(x.target);check(a&&['suspend','block','restore'].includes(x.action))
       a.disabled=x.action==='restore'?'':x.action
-      a.online=false;a.pos=null;save(a)
+      a.online=false;a.pos=null;a.latBand=null;save(a)
     }
     if(x.report){
       const path='reports/'+key(x.report),report=await get(path);check(report)
@@ -106,6 +106,7 @@ async function run(db,id,x,t,admin=false){
     u.online=x.online===true
     u.session=u.online&&x.session?key(x.session):null
     u.pos=u.online?point(x.pos):null
+    u.latBand=u.pos?Math.floor(u.pos[0]*100):null
     if(u.online&&!u.ride)check(near(cities[u.service],u.pos),'area')
     u.at=t;save(u);return {}
   }
@@ -160,7 +161,14 @@ async function run(db,id,x,t,admin=false){
     }
     check(r&&r.state==='searching'&&r.group<c.groups&&(!r.group||x.id===r.id&&t-r.last>=5000),'limit')
     if(op==='more'&&x.group!=null)check(x.group===r.group,'stale')
-    const pool=(await list('users',[['service','==',r.city],['vehicle','==',r.vehicle],['online','==',true]],300))
+    // A latitude band conservatively bounds the search even across the date line.
+    // Apply the ten-driver limit only after measuring every eligible candidate.
+    const delta=c.radii.at(-1)/110
+    const pool=(await list('users',[
+      ['service','==',r.city],['vehicle','==',r.vehicle],['online','==',true],['ride','==',null],
+      ['latBand','>=',Math.floor((r.from[0]-delta)*100)],
+      ['latBand','<=',Math.floor((r.from[0]+delta)*100)]
+    ],null))
       .filter(d=>!r.invited.includes(d.id)&&eligible(d,u,r,t,c))
       .map(d=>({d,distance:km(d.pos,r.from)})).sort((a,b)=>a.distance-b.distance)
     let radius=0
