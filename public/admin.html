@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="ur" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Online Drive • آن لائن ڈرائیو</title><link rel="stylesheet" href="/site.css">
+<main><header><h1>Online Drive</h1><a href="/">رازداری</a>　<a href="/delete">اکاؤنٹ حذف کریں</a></header>
+<section><h2>محفوظ ایڈمن پینل</h2>
+<button id="login">مالک کا Google اکاؤنٹ</button><button id="out" hidden>سائن آؤٹ</button>
+<output id="notice" aria-live="polite"></output></section>
+<div id="panel" hidden>
+<section><button id="reload">تازہ کریں</button><div id="stats"></div>
+<a href="https://console.firebase.google.com/">Firebase استعمال</a> · <a href="https://console.cloud.google.com/billing">کلاؤڈ اخراجات</a></section>
+<section><h2>اکاؤنٹس</h2><div id="accounts"></div>
+<form id="moderate"><input id="target" required placeholder="Account ID" dir="ltr"><select id="action"><option value="suspend">معطل</option><option value="block">بلاک</option><option value="restore">بحال</option></select><button>محفوظ کریں</button></form></section>
+<section><h2>شکایات</h2><div id="reports"></div></section>
+<section><h2>شہر اور تلاش کی ترتیبات</h2><p>صرف منظور شدہ شہر فعال کریں۔ فاصلے کلومیٹر، اوقات سیکنڈ اور ڈیٹا کی مدت دنوں میں ہے۔</p>
+<textarea dir="ltr" id="config" rows="22" aria-label="Configuration"></textarea><button id="save">ترتیبات محفوظ کریں</button></section>
+</div></main><script type="module" src="/admin.js"></script></html>
