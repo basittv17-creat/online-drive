@@ -83,3 +83,9 @@ test('invalid settings, GPS, roles and stale requests',async()=>{
   await a.rejects(call('p','admin'));await a.rejects(call('d0','presence',{online:true,pos:[91,0]}))
   tick(76);await a.rejects(act('offer'));tick(901);a.equal(await view(),undefined)
 })
+test('two real road legs summed, missing routes never guessed',async()=>{
+  const {road}=require('./routes'),points=[from,from,to]
+  a.deepEqual(await road(points,'test',async()=>({ok:true,json:async()=>({routes:[{legs:[{distanceMeters:2000},{distanceMeters:10000}]}]})})),[2000,10000,12000])
+  a.equal(await road(points,null),null)
+  a.equal(await road(points,'test',async()=>({ok:false})),null)
+})
