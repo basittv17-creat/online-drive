@@ -2,6 +2,10 @@
 Version: 1.0.0 | Specification revision: 1 | Status: initial development baseline
 Repository: basittv17-creat/online-drive
 
+## 0. Owner's mandatory coding-only instruction
+
+Owner's mandatory coding-only instruction: follow the current Urdu master command at `MASTER_COMMAND/MASTER_COMMAND_URDU.md` and approved designs at `MASTER_COMMAND/APP_DESIGN_URDU.html`. Any ChatGPT chat, Work, Codex or authorized coding agent should independently use available Codex if needed, avoid unnecessary questions and intermediate approvals, continue feasible work despite blockers, and commit/push the complete specified source to main using authorized access (or authorized merge if required). No APK, AAB, IPA or other app package/release build or publication until all specified source coding is complete and verified on main. Source-level checks and unit/emulator tests are allowed. Report coding-only completion percentage, remaining items, actual checks and commits; do not claim 100% until source requirements are implemented and verified on main. Build, real-device testing and publishing are separate later phases with separate progress. If credentials, billing or required approvals are missing, use secure placeholders, mocks and setup instructions, finish unblocked code, disclose blockers; never enable billing without approval or bypass safeguards. Respect actual tool, permission and session limits and record continuation state. Do not change approved designs or business rules. The updated Urdu Markdown is authoritative; the original ZIP is a historical approved snapshot.
+
 ## 1. Owner requirements (binding for v1)
 - One simple, international Android/iOS app, with Driver and Passenger modes. The platform owns no vehicles.
 - App usage is free: no commission, subscriptions, paid features, ads requirement, wallet, in-app fare collection, payment gateway or online payment. Passenger pays agreed fare directly to driver in cash.
