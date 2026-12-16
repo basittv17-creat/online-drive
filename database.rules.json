@@ -1,1 +1,12 @@
-{"rules":{".read":false,".write":false}}
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "connections": {
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid && auth.token.pilot === true",
+        ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{24}$/)"
+      }
+    }
+  }
+}

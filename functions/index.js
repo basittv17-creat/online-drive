@@ -1,4 +1,6 @@
 const {initializeApp}=require('firebase-admin/app')
+const {getDatabase}=require('firebase-admin/database')
+const {onValueWritten}=require('firebase-functions/v2/database')
 const {getAuth}=require('firebase-admin/auth')
 const {getFirestore,FieldValue}=require('firebase-admin/firestore')
 const {getMessaging}=require('firebase-admin/messaging')
@@ -27,6 +29,10 @@ exports.drive=onCall({enforceAppCheck:!emulator,maxInstances:4,timeoutSeconds:25
   const admin=req.auth.token.admin===true
   if(!emulator&&!admin&&req.auth.token.pilot!==true)throw new HttpsError('permission-denied','pilot')
   try{
+    if(!emulator&&x.op==='presence'&&x.online===true){
+      if(!x.session||(await getDatabase().ref('connections/'+id).get()).val()!==x.session)
+        throw Error('stale')
+    }
     const result=await db.runTransaction(async tx=>{
       const t=Date.now(),writes=[],events=[]
       const get=async k=>(await tx.get(ref(k))).data()
@@ -104,6 +110,7 @@ async function erase(id){
   }
   for(const doc of (await db.collection('users').where('blocks','array-contains',id).get()).docs)
     await doc.ref.update({blocks:FieldValue.arrayRemove(id)})
+  if(!emulator)await getDatabase().ref('connections/'+id).remove()
   await ref('limits/'+id).delete()
   await ref('erasures/'+id).delete()
 }
@@ -127,4 +134,13 @@ exports.cleanup=onSchedule({schedule:'every 5 minutes',maxInstances:1},async()=>
     for(const d of docs.docs)batch.delete(d.ref)
     if(docs.size)await batch.commit()
   }
+})
+exports.disconnect=onValueWritten('/connections/{uid}',async e=>{
+  const previous=e.data.before.val()
+  if(!previous||previous===e.data.after.val())return
+  const user=ref('users/'+e.params.uid)
+  await db.runTransaction(async tx=>{
+    const u=(await tx.get(user)).data()
+    if(u?.session===previous)tx.update(user,{pos:null,online:false,session:null})
+  })
 })

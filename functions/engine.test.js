@@ -19,7 +19,7 @@ async function setup(n=1){
   const id=(await view()).id
   const act=(op,options={},who='d0')=>call(['offer','withdraw','advance','route'].includes(op)?who:'p',op,{id,who,price:30000,version:op==='offer'?1:2,...options})
   const waiting=async()=>{await act('offer');await act('reject');await act('reconnect',{version:3})}
-  return {...db,id,view,act,call,search,register,waiting,tick:s=>time+=s*1000}
+  return {...db,raw:db.call,id,view,act,call,search,register,waiting,tick:s=>time+=s*1000}
 }
 test('10 nearest then disjoint group and rejected archive',async()=>{
   const {act,view,tick,call}=await setup(13)
@@ -88,4 +88,41 @@ test('two real road legs summed, missing routes never guessed',async()=>{
   a.deepEqual(await road(points,'test',async()=>({ok:true,json:async()=>({routes:[{legs:[{distanceMeters:2000},{distanceMeters:10000}]}]})})),[2000,10000,12000])
   a.equal(await road(points,null),null)
   a.equal(await road(points,'test',async()=>({ok:false})),null)
+})
+test('only matching vehicles and service cities see pins; expiry revokes access',async()=>{
+  const {register,call,tick,act,view}=await setup()
+  await register('bike','driver',{vehicle:'bike'})
+  await register('other','driver',{service:'PK_KHI'})
+  await call('bike','presence',{online:true,pos:from})
+  await call('other','presence',{online:true,pos:[24.86,67.01]})
+  for(const id of ['bike','other'])a.equal((await call(id,'view')).requests.length,0)
+  await act('offer');await act('reject')
+  a.equal((await call('d0','view')).requests.length,0)
+  await act('reconnect',{version:3});tick(41)
+  a.equal((await call('d0','view')).requests.length,0)
+  a.equal((await view()).offers[0].state,'expired')
+})
+test('moderation limits, suspended cancellation and audit privacy',async()=>{
+  const db=await setup(),{rows,act,call,id}=db
+  await act('offer');await act('accept');await act('chat',{text:'private'})
+  const payload=await db.raw('owner',{op:'admin',target:'d0',action:'suspend'},1750000000000,true)
+  a.ok(!JSON.stringify(payload).includes('private'))
+  a.equal((await call('d0','view')).suspended,true)
+  await a.rejects(call('d0','chat',{id,text:'x'}))
+  await call('d0','cancel',{id})
+  a.ok([...rows.keys()].some(k=>k.startsWith('audit/')))
+})
+test('route daily hard cap and request cooldown',async()=>{
+  const {act,rows,tick}=await setup()
+  rows.get('config/main').routes=1
+  a.equal((await act('route',{version:1})).route.length,3)
+  tick(31)
+  await a.rejects(act('route',{version:1}),/limit/)
+})
+test('withdrawal invalidates stale fare selection and grants no pin access',async()=>{
+  const {act,call,view}=await setup()
+  await act('offer');await act('withdraw')
+  await a.rejects(act('accept'))
+  a.equal((await view()).offers[0].state,'withdrawn')
+  a.equal((await call('d0','view')).requests.length,0)
 })

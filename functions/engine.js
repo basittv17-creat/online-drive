@@ -74,6 +74,7 @@ async function run(db,id,x,t,admin=false){
     return {}
   }
   if(op==='view'&&!u)return {cities}
+  if(op==='view'&&u.disabled)return {cities,me:publicUser(u),suspended:true,ride:u.ride?{id:u.ride}:null}
   check(u,'register')
   if(op==='delete'){
     check(!u.ride,'busy')
@@ -85,7 +86,7 @@ async function run(db,id,x,t,admin=false){
   const saveRide=r=>put('rides/'+r.id,r)
   const active=u.ride?await ride(u.ride):null
   function end(r,state){
-    r.state=state;r.end=t;r.from=null;r.to=null;r.offers={};r.messages=[]
+    r.state=state;r.end=t;r.invited=[];r.from=null;r.to=null;r.offers={};r.messages=[]
     saveRide(r)
   }
   if(active?.state==='searching'&&active.until<=t){
@@ -96,6 +97,7 @@ async function run(db,id,x,t,admin=false){
   if(op==='presence'){
     check(driver)
     u.online=x.online===true
+    u.session=u.online&&x.session?key(x.session):null
     u.pos=u.online?point(x.pos):null
     if(u.online&&!u.ride)check(near(cities[u.service],u.pos),'area')
     u.at=t;save(u);return {}

@@ -1,0 +1,55 @@
+// Run with emulators:exec only. Never accept a remote host.
+const assert=require('node:assert/strict')
+const project='demo-online-drive'
+const fsHost='127.0.0.1:8080',authHost='127.0.0.1:9099'
+const authUrl='http://'+authHost+'/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo'
+async function post(url,body,token){
+  const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',
+    ...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)})
+  return res.json()
+}
+async function main(){
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST,fsHost)
+  assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,authHost)
+  const admin=require('../functions/node_modules/firebase-admin')
+  assert.equal(process.env.GCLOUD_PROJECT,project)
+  process.env.FUNCTIONS_EMULATOR='true'
+  const {drive}=require('../functions/index')
+  const db=admin.firestore()
+  await db.doc('config/main').set(require('../functions/pilot').config)
+  async function account(role){
+    const {idToken,localId}=await post(authUrl,{returnSecureToken:true})
+    assert.ok(idToken)
+    const token=await admin.auth().verifyIdToken(idToken)
+    const call=async(op,args={})=>{
+      try{return {result:await drive.run({auth:{uid:token.uid,token},data:{op,...args}})}}
+      catch(error){return {error:error.message}}
+    }
+    const profile={name:role,role,city:'PK_LHE',service:'PK_LHE',vehicle:'car'}
+    assert.ok((await call('register',profile)).result)
+    const url='http://'+fsHost+'/v1/projects/'+project+'/databases/(default)/documents/users/'+localId
+    for(const method of ['GET','PATCH']){
+      const res=await fetch(url,{method,headers:{Authorization:'Bearer '+idToken,'Content-Type':'application/json'},
+        body:method==='PATCH'?'{"fields":{}}':undefined})
+      assert.equal(res.status,403)
+    }
+    assert.ok((await call('admin')).error)
+    return {call,localId}
+  }
+  const p=await account('passenger'),a=await account('driver'),b=await account('driver')
+  const from=[31.52,74.35]
+  for(const d of [a,b])assert.ok((await d.call('presence',{online:true,pos:from})).result)
+  assert.ok((await p.call('search',{from,to:[31.54,74.34],vehicle:'car'})).result)
+  const {id}=(await p.call('view')).result.ride
+  for(const d of [a,b])assert.ok((await d.call('offer',{id,version:1,price:30000})).result)
+  const results=await Promise.all([a,b].map(d=>p.call('accept',{id,who:d.localId,price:30000,version:2})))
+  assert.equal(results.filter(r=>r.result).length,1)
+  const loser=results[0].result?b:a
+  assert.ok((await loser.call('chat',{id,text:'denied'})).error)
+  assert.ok((await p.call('cancel',{id})).result)
+  const row=(await db.doc('rides/'+id).get()).data()
+  assert.equal(row.from,null);assert.equal(row.state,'cancelled')
+  console.log('Emulator transaction, isolation and revocation checks passed')
+  await admin.app().delete()
+}
+main().catch(e=>{console.error(e);process.exitCode=1})
