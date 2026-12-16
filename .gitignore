@@ -17,8 +17,6 @@ firebase_options.dart
 local.properties
 key.properties
 *.log
-android/
-ios/
 *.private.json
 __pycache__/
 *.pyc
@@ -31,3 +29,4 @@ __pycache__/
 *.key
 *.pfx
 *.private.plist
+ios/Flutter/Private.xcconfig
