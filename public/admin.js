@@ -18,13 +18,14 @@ async function init(){
   initializeAppCheck(app,{provider:new ReCaptchaV3Provider(siteKey),isTokenAutoRefreshEnabled:true})
   const auth=getAuth(app),drive=httpsCallable(getFunctions(app),'drive')
   await setPersistence(auth,inMemoryPersistence)
+  let userAfter=null,reportAfter=null
   async function load(args={}){
     const user=auth.currentUser
     if(!user)return
     $('notice').textContent='…'
     try{
       if(Object.keys(args).length)await drive({op:'admin',...args})
-      const {data}=await drive({op:'admin'})
+      const {data}=await drive({op:'admin',userAfter,reportAfter})
       if(auth.currentUser!==user)return
       clear()
       const labels={drivers:'ڈرائیور',passengers:'مسافر',ongoing:'جاری',completed:'مکمل',reports:'شکایات',cities:'فعال شہر',routes:'آج کی روٹ درخواستیں'}
@@ -42,13 +43,23 @@ async function init(){
         review.onclick=()=>{const text=prompt('جائزہ');if(text)load({report:r.id,review:text})}
         row.append(review);$('reports').append(row)
       }
+      const page=(container,next,current,select)=>{
+        for(const [label,id] of [['اگلا صفحہ',next],['پہلا صفحہ',current?null:undefined]]){
+          if(!id&&!(id===null&&label==='پہلا صفحہ'))continue
+          const button=node('button',label)
+          button.onclick=()=>{select(id);load()}
+          $(container).append(button)
+        }
+      }
+      page('accounts',data.userNext,userAfter,id=>userAfter=id)
+      page('reports',data.reportNext,reportAfter,id=>reportAfter=id)
       $('config').value=JSON.stringify(data.config,null,2)
       $('panel').hidden=false;$('notice').textContent=''
     }catch{clear();alertError()}
   }
   $('login').onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(alertError)
   $('out').onclick=()=>signOut(auth)
-  $('reload').onclick=()=>load()
+  $('reload').onclick=()=>{userAfter=reportAfter=null;load()}
   $('moderate').onsubmit=e=>{
     e.preventDefault()
     if(confirm('اکاؤنٹ کی حالت تبدیل کریں؟'))load({target:$('target').value,action:$('action').value})
@@ -58,7 +69,7 @@ async function init(){
     catch{alertError()}
   }
   onAuthStateChanged(auth,user=>{
-    clear();$('login').hidden=!!user;$('out').hidden=!user
+    userAfter=reportAfter=null;clear();$('login').hidden=!!user;$('out').hidden=!user
     if(user)load()
   })
 }

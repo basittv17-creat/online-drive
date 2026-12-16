@@ -2,7 +2,7 @@ const {initializeApp}=require('firebase-admin/app')
 const {getDatabase}=require('firebase-admin/database')
 const {onValueWritten}=require('firebase-functions/v2/database')
 const {getAuth}=require('firebase-admin/auth')
-const {getFirestore,FieldValue}=require('firebase-admin/firestore')
+const {getFirestore,FieldValue,FieldPath}=require('firebase-admin/firestore')
 const {getMessaging}=require('firebase-admin/messaging')
 const {onCall,HttpsError}=require('firebase-functions/v2/https')
 const {onSchedule}=require('firebase-functions/v2/scheduler')
@@ -43,25 +43,37 @@ exports.drive=onCall({secrets:paidRoutes?['ROUTES_KEY']:[],enforceAppCheck:!emul
     }
     const result=await db.runTransaction(async tx=>{
       const t=Date.now(),writes=[],events=[]
-      const get=async k=>(await tx.get(ref(k))).data()
+      let reads=0
+      const get=async k=>{reads++;return (await tx.get(ref(k))).data()}
       if(await get('erasures/'+id))throw Error('deleted')
       const adapter={get,uuid:randomUUID,counts,
         put:(k,v)=>writes.push(()=>tx.set(ref(k),v)),
         remove:k=>writes.push(()=>tx.delete(ref(k))),
-        list:async(path,filters,n,order)=>{
+        list:async(path,filters,n,order,after)=>{
           let q=query(path,filters)
           if(order)q=q.orderBy(order,'desc')
-          return (await tx.get(q.limit(n))).docs.map(d=>({...d.data(),id:d.id}))
+          if(after){
+            const cursor=await tx.get(ref(path+'/'+after));reads++
+            if(!cursor.exists)throw Error('stale')
+            if(!order)q=q.orderBy(FieldPath.documentId())
+            q=q.startAfter(cursor)
+          }
+          const docs=(await tx.get(q.limit(n))).docs
+          reads+=Math.max(1,docs.length)
+          return docs.map(d=>({...d.data(),id:d.id}))
         },
         notify:(u,event)=>{if(u.token)events.push({to:u.id,event,t})}
       }
       const value=await run(adapter,id,x,t,admin)
       for(const write of writes)write()
       for(const event of events)tx.create(db.collection('events').doc(),event)
-      return value
+      return {value,reads,writes:writes.length+events.length,alerts:events.length}
     })
-    if(result.route){
-      const distances=await road(result.route,paidRoutes?process.env.ROUTES_KEY:null)
+    console.info('drive', {operation:x.op,reads:result.reads,writes:result.writes,alerts:result.alerts,
+      bytes:Buffer.byteLength(JSON.stringify(result.value))})
+    const value=result.value
+    if(value.route){
+      const distances=await road(value.route,paidRoutes?process.env.ROUTES_KEY:null)
       if(!distances)return {road:null}
       return db.runTransaction(async tx=>{
         const doc=ref('rides/'+x.id),r=(await tx.get(doc)).data()
@@ -70,8 +82,7 @@ exports.drive=onCall({secrets:paidRoutes?['ROUTES_KEY']:[],enforceAppCheck:!emul
         o.road=distances;tx.update(doc,{offers:r.offers});return {road:distances}
       })
     }
-    console.info('drive', {operation:x.op,bytes:Buffer.byteLength(JSON.stringify(result))})
-    return result
+    return value
   }catch(e){
     const known=['location','area','busy','stale','expired','register','invalid','limit','missing','forbidden','suspended','deleted']
     if(known.includes(e.message))throw new HttpsError('failed-precondition',e.message)
@@ -80,7 +91,14 @@ exports.drive=onCall({secrets:paidRoutes?['ROUTES_KEY']:[],enforceAppCheck:!emul
   }
 })
 exports.alert=onDocumentCreated('events/{event}',async e=>{
-  const item=e.data.data()
+  // Claim the event once. Replayed triggers cannot send a second notification.
+  const item=await db.runTransaction(async tx=>{
+    const snapshot=await tx.get(e.data.ref)
+    if(!snapshot.exists)return null
+    tx.delete(e.data.ref)
+    return snapshot.data()
+  })
+  if(!item)return
   if(!emulator&&Date.now()-item.t<120000){
     const u=(await ref('users/'+item.to).get()).data()
     if(u?.token&&!u.disabled){
@@ -91,7 +109,7 @@ exports.alert=onDocumentCreated('events/{event}',async e=>{
       }catch(err){console.warn('notification',err.code)}
     }
   }
-  await e.data.ref.delete()
+
 })
 async function erase(id){
   try{await getAuth().deleteUser(id)}catch(e){if(e.code!=='auth/user-not-found')throw e}

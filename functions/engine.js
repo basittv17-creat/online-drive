@@ -26,11 +26,14 @@ function settings(input){
   for(const [k,max] of Object.entries({groups:6,ttl:900,wait:300,search:3600,fresh:120,cooldown:600,retries:5,daily:100,routes:10000,retention:90}))
     check(Number.isInteger(c[k])&&c[k]>=(k==='routes'?0:1)&&c[k]<=max)
   check(Array.isArray(c.radii)&&c.radii.length>0&&c.radii.length<=6&&c.radii.every(r=>Number.isFinite(r)&&r>0&&r<=100))
+  check(c.cities&&typeof c.cities==='object'&&!Array.isArray(c.cities))
+  check(c.radii.every((r,i)=>!i||c.radii[i-1]<r))
   for(const [id,v] of Object.entries(c.cities)){
     key(id);clean(v.name);point(v.center)
     check(/^[A-Z]{2}$/.test(v.country)&&/^[A-Z]{3}$/.test(v.currency)&&[0,1,2,3].includes(v.digits))
     check(typeof v.enabled==='boolean'&&Number.isFinite(v.radius)&&v.radius>0&&v.radius<=200)
-    new Intl.DateTimeFormat('en',{timeZone:v.zone})
+    clean(v.zone)
+    try{new Intl.DateTimeFormat('en',{timeZone:v.zone})}catch{throw Error('invalid')}
   }
   return c
 }
@@ -45,12 +48,12 @@ async function run(db,id,x,t,admin=false){
   key(id)
   const {get,put,remove,list,notify}=db
   const op=x.op, day=new Date(t).toISOString().slice(0,10)
+  if(op==='admin')check(admin,'forbidden')
   const c=settings(await get('config/main')||{})
   const cities=Object.fromEntries(Object.entries(c.cities).filter(([,v])=>v.enabled))
   const user=k=>get('users/'+key(k)),save=u=>put('users/'+u.id,u)
   const path='users/'+id,u=await user(id)
   if(op==='admin'){
-    check(admin,'forbidden')
     if(x.config)put('config/main',settings(x.config))
     if(x.target){
       const a=await user(x.target);check(a&&['suspend','block','restore'].includes(x.action))
@@ -62,8 +65,12 @@ async function run(db,id,x,t,admin=false){
       put(path,{...report,review:clean(x.review,300),by:id,reviewed:t})
     }
     if(x.target||x.config||x.report)put('audit/'+db.uuid(),{id,t,target:x.target||null,report:x.report||null,config:!!x.config})
-    return {config:c,reports:await list('reports',[],100),usage:await get('usage/'+day)||{},
-      counts:await db.counts(),accounts:(await list('users',[],100)).map(a=>({id:a.id,name:a.name,role:a.role,disabled:a.disabled||''}))}
+    if(x.target||x.report||x.config)return {saved:true}
+    const reports=await list('reports',[],101,'t',x.reportAfter?key(x.reportAfter):null)
+    const accounts=await list('users',[],101,null,x.userAfter?key(x.userAfter):null)
+    return {config:c,reports:reports.slice(0,100),usage:await get('usage/'+day)||{},
+      reportNext:reports.length>100?reports[99].id:null,userNext:accounts.length>100?accounts[99].id:null,
+      counts:await db.counts(),accounts:accounts.slice(0,100).map(a=>({id:a.id,name:a.name,role:a.role,disabled:a.disabled||''}))}
   }
   if(op==='register'){
     check(!u&&['driver','passenger'].includes(x.role)&&cities[key(x.city)])
@@ -111,7 +118,7 @@ async function run(db,id,x,t,admin=false){
       const r=active
       v.ride=detail(r)
       if(r.state==='searching'){
-        v.ride.more=r.group<c.groups
+        v.ride.more=r.group<c.groups;v.ride.group=r.group
         v.ride.offers=await Promise.all(Object.entries(r.offers).filter(([,o])=>o.price).map(async ([who,o])=>{
           let state=status(o,t)
           const available=eligible(await user(who),u,r,t,c)
@@ -123,7 +130,7 @@ async function run(db,id,x,t,admin=false){
         }))
       }else{
         const d=await user(r.d)
-        Object.assign(v.ride,{driver:r.driver,messages:r.messages.map(m=>({...m,mine:m.driver===driver})),
+        Object.assign(v.ride,{driver:r.driver,messages:r.messages.map(m=>({text:m.text,t:m.t,mine:m.driver===driver})),
           position:fresh(d,t,c)?d.pos:null})
       }
     }else if(driver&&fresh(u,t,c)){
@@ -141,6 +148,8 @@ async function run(db,id,x,t,admin=false){
     const city=cities[u.city]
     let r=active
     if(op==='search'){
+      if(x.nonce&&u.searchNonce===key(x.nonce))return {}
+      u.searchNonce=x.nonce||null
       check(!u.ride&&vehicles.includes(x.vehicle),'busy')
       check(near(city,x.from)&&near(city,x.to)&&km(x.from,x.to)>0,'area')
       u.daily=u.day===day?u.daily+1:1;u.day=day;check(u.daily<=c.daily,'limit')
@@ -150,6 +159,7 @@ async function run(db,id,x,t,admin=false){
       u.ride=r.id;save(u)
     }
     check(r&&r.state==='searching'&&r.group<c.groups&&(!r.group||x.id===r.id&&t-r.last>=5000),'limit')
+    if(op==='more'&&x.group!=null)check(x.group===r.group,'stale')
     const pool=(await list('users',[['service','==',r.city],['vehicle','==',r.vehicle],['online','==',true]],300))
       .filter(d=>!r.invited.includes(d.id)&&eligible(d,u,r,t,c))
       .map(d=>({d,distance:km(d.pos,r.from)})).sort((a,b)=>a.distance-b.distance)
@@ -185,8 +195,12 @@ async function run(db,id,x,t,admin=false){
     const other=await user(driver?r.p:r.d)
     check(other?.ride===r.id)
     if(op==='chat'){
+      const nonce=x.nonce==null?null:key(x.nonce)
+      const text=clean(x.text,400)
+      const previous=nonce&&r.messages.find(m=>m.nonce===nonce&&m.driver===driver)
+      if(previous){check(previous.text===text,'stale');return {}}
       check(!other.disabled&&r.messages.length<150,'limit')
-      r.messages.push({text:clean(x.text,400),driver,t})
+      r.messages.push({text,driver,t,nonce})
     }else{
       if(op==='advance')check(driver&&x.state===r.state&&!other.disabled,'stale')
       r.state=op==='cancel'?'cancelled':[...live,'completed'][live.indexOf(r.state)+1]

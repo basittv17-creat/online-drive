@@ -210,6 +210,11 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
           if (!cities.containsKey(service)) service = city;
         }
         final ids = [for (final r in data['requests'] ?? []) r['id']];
+        for (final id in prices.keys.where((k) => !ids.contains(k)).toList()) {
+          final obsolete = prices.remove(id);
+          WidgetsBinding.instance
+              .addPostFrameCallback((_) => obsolete?.dispose());
+        }
         roads.removeWhere((k, _) => !ids.contains(k));
         checked.removeWhere((k) => !ids.contains(k));
       });
@@ -763,7 +768,7 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
       if (r['more'] == true)
         button(
           l('مزید ڈرائیور تلاش کریں', 'Find more drivers'),
-          () => act('more', {'id': r['id']}),
+          () => act('more', {'id': r['id'], 'group': r['group']}),
         ),
       cancel(r),
     ];

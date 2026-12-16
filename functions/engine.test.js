@@ -127,3 +127,39 @@ test('withdrawal invalidates stale fare selection and grants no pin access',asyn
   a.equal((await view()).offers[0].state,'withdrawn')
   a.equal((await call('d0','view')).requests.length,0)
 })
+test('a retried chat sends one notification, and repeated text can use a new nonce',async()=>{
+  const {act,view,events}=await setup()
+  await act('offer');await act('accept')
+  const payload={text:'hello',nonce:'n1'}
+  await act('chat',payload);await act('chat',payload)
+  a.equal(events.filter(e=>e[1]==='message').length,1)
+  await a.rejects(act('chat',{...payload,text:'changed'}),/stale/)
+  await act('chat',{...payload,nonce:'n2'})
+  a.equal((await view()).messages.length,2)
+})
+test('search and group retries cannot duplicate an invitation batch',async()=>{
+  const {act,call,view,tick,rows}=await setup()
+  await act('cancel')
+  const args={from,to,vehicle,nonce:'retry'}
+  await call('p','search',args)
+  const r=await view()
+  await call('p','search',args)
+  a.equal((await view()).id,r.id)
+  tick(6);await call('p','more',{id:r.id,group:r.group})
+  tick(6);await a.rejects(call('p','more',{id:r.id,group:r.group}),/stale/)
+  a.equal(rows.get('rides/'+r.id).group,2)
+})
+test('owner paging reaches older reports and extra accounts without credentials or locations',async()=>{
+  const {rows,raw}=await setup()
+  for(let i=0;i<104;i++){
+    rows.set('users/a'+i,{name:'test',role:'passenger',token:'hidden',pos:from})
+    rows.set('reports/r'+i,{t:i,text:'test'})
+  }
+  const get=args=>raw('owner',{op:'admin',...args},1750000000000,true)
+  const first=await get({})
+  const second=await get({userAfter:first.userNext,reportAfter:first.reportNext})
+  a.equal(first.reports[0].t,103)
+  a.equal(second.reports.length,4)
+  a.equal(new Set([...first.accounts,...second.accounts].map(x=>x.id)).size,106)
+  a.ok(first.accounts.every(x=>!x.token&&!x.pos))
+})

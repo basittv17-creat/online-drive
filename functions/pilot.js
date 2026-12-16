@@ -9,10 +9,18 @@ function memory(){
     const work=queue.then(async()=>{
       const copy=structuredClone(rows),out=[]
       const data=await run({uuid,get:k=>structuredClone(copy.get(k)),put:(k,v)=>copy.set(k,v),remove:k=>copy.delete(k),
-        notify:(u,event)=>out.push([u.id,event]),counts:()=>({rides:[...copy.values()].filter(r=>live.includes(r.state)).length}),
-        list:(path,where,n,order)=>[...copy].filter(([k])=>k.startsWith(path+'/')).map(([,v])=>v)
+        notify:(u,event)=>out.push([u.id,event]),counts:()=>{
+          const all=[...copy.values()]
+          return {drivers:all.filter(r=>r.role==='driver').length,passengers:all.filter(r=>r.role==='passenger').length,
+            ongoing:all.filter(r=>live.includes(r.state)).length,completed:all.filter(r=>r.state==='completed').length,
+            reports:[...copy.keys()].filter(k=>k.startsWith('reports/')).length}
+        },
+        list:(path,where,n,order,after)=>{const items=[...copy].filter(([k])=>k.startsWith(path+'/')).map(([k,v])=>({...v,id:k.split('/')[1]}))
           .filter(v=>where.every(([k,op,a])=>op==='=='?v[k]===a:v[k]?.includes(a)))
-          .sort((a,b)=>order?b[order]-a[order]:0).slice(0,n)
+          .sort((a,b)=>(order?b[order]-a[order]:0)||a.id.localeCompare(b.id))
+          const start=after?items.findIndex(a=>a.id===after)+1:0
+          return items.slice(start,start+n)
+        }
       },uid,x,t,admin)
       rows.clear();for(const [k,v] of copy)rows.set(k,v)
       events.push(...out);return structuredClone(data)

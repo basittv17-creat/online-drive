@@ -63,7 +63,39 @@ class Gateway {
     }
   }
 
+  String? pendingChat, chatNonce;
+  String newNonce() {
+    final rng = Random.secure();
+    return List.generate(
+        16, (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+  }
+
   Future<Data> send(String op, [Data args = const {}]) async {
+    if (op == 'search') args = {...args, 'nonce': newNonce()};
+    if (op == 'chat') {
+      final signature = jsonEncode([args['id'], args['text']]);
+      if (pendingChat != signature) {
+        pendingChat = signature;
+        chatNonce = newNonce();
+      }
+      args = {...args, 'nonce': chatNonce};
+    }
+    Data result;
+    try {
+      result = await _send(op, args);
+    } catch (e) {
+      final retryable =
+          e is SocketException || e is TimeoutException || e == 'retry';
+      if (!retryable || !['chat', 'search', 'view'].contains(op)) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      result = await _send(op, args);
+    }
+    if (op == 'chat' || op == 'view' && result['ride'] == null)
+      pendingChat = chatNonce = null;
+    return result;
+  }
+
+  Future<Data> _send(String op, Data args) async {
     final data = {'op': op, ...args};
     if (op == 'presence') await availability(data);
     if (local) {
@@ -83,6 +115,7 @@ class Gateway {
           await FirebaseFunctions.instance.httpsCallable('drive').call(data);
       return jsonDecode(jsonEncode(result.data)) as Data;
     } on FirebaseFunctionsException catch (e) {
+      if (['unavailable', 'deadline-exceeded'].contains(e.code)) throw 'retry';
       throw e.message ?? 'retry';
     }
   }
@@ -102,6 +135,14 @@ class Gateway {
         } catch (_) {}
       }),
     );
+    if (await f.getInitialMessage() != null) refresh();
+    if (Platform.isIOS) {
+      for (int attempt = 0;
+          attempt < 5 && await f.getAPNSToken() == null;
+          attempt++) {
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+    }
     final token = await f.getToken();
     if (token != null) await send('token', {'token': token});
   }
@@ -111,6 +152,7 @@ class Gateway {
       await s.cancel();
     }
     subscriptions.clear();
+    pendingChat = chatNonce = null;
     await prefs.remove('localId');
     connection = null;
     if (!local) await FirebaseAuth.instance.signOut();
