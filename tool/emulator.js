@@ -14,7 +14,7 @@ async function main(){
   const admin=require('../functions/node_modules/firebase-admin')
   assert.equal(process.env.GCLOUD_PROJECT,project)
   process.env.FUNCTIONS_EMULATOR='true'
-  const {drive}=require('../functions/index')
+  const {drive,cleanup,disconnect}=require('../functions/index')
   const db=admin.firestore()
   await db.doc('config/main').set(require('../functions/pilot').config)
   async function account(role){
@@ -49,6 +49,30 @@ async function main(){
   assert.ok((await p.call('cancel',{id})).result)
   const row=(await db.doc('rides/'+id).get()).data()
   assert.equal(row.from,null);assert.equal(row.state,'cancelled')
+  const answered=results[0].result?a:b
+  assert.ok((await p.call('report',{id,text:'fixture'})).result)
+  assert.ok((await p.call('block',{id})).result)
+  await db.doc('users/'+answered.localId).update({session:'new'})
+  const disconnected=session=>disconnect.run({params:{uid:answered.localId},data:{before:{val:()=>session},after:{val:()=>null}}})
+  await disconnected('old')
+  assert.equal((await answered.call('view')).result.online,true)
+  await disconnected('new')
+  assert.equal((await answered.call('view')).result.online,false)
+  if(process.env.FIREBASE_DATABASE_EMULATOR_HOST){
+    assert.equal(process.env.FIREBASE_DATABASE_EMULATOR_HOST,'127.0.0.1:9000')
+    const url='http://127.0.0.1:9000/connections/'+p.localId+'.json?ns='+project+'-default-rtdb'
+    for(const method of ['GET','PUT']){
+      const r=await fetch(url,{method,body:method==='PUT'?JSON.stringify('a'.repeat(24)):undefined})
+      assert.ok([401,403].includes(r.status))
+    }
+  }
+  assert.ok((await p.call('delete')).result)
+  await cleanup.run({})
+  assert.equal((await db.doc('users/'+p.localId).get()).exists,false)
+  assert.equal((await db.doc('rides/'+id).get()).data().p,undefined)
+  assert.equal((await db.collection('reports').get()).size,0)
+  await assert.rejects(admin.auth().getUser(p.localId),{code:'auth/user-not-found'})
+  console.log('Disconnect, reporting, deletion and anonymous access checks passed')
   console.log('Emulator transaction, isolation and revocation checks passed')
   await admin.app().delete()
 }

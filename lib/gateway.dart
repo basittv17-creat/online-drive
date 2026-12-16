@@ -24,8 +24,7 @@ class Gateway {
   Future<void> init() async {
     prefs = await SharedPreferences.getInstance();
     if (local) {
-      uid =
-          prefs.getString('localId') ??
+      uid = prefs.getString('localId') ??
           List.generate(
             24,
             (_) => Random.secure().nextInt(16).toRadixString(16),
@@ -50,8 +49,7 @@ class Gateway {
     if (local || emulator) return;
     final ref = FirebaseDatabase.instance.ref('connections/$uid');
     if (data['online'] == true) {
-      final nonce =
-          connection ??
+      final nonce = connection ??
           List.generate(
             24,
             (_) => Random.secure().nextInt(16).toRadixString(16),
@@ -81,9 +79,8 @@ class Gateway {
       return body;
     }
     try {
-      final result = await FirebaseFunctions.instance
-          .httpsCallable('drive')
-          .call(data);
+      final result =
+          await FirebaseFunctions.instance.httpsCallable('drive').call(data);
       return jsonDecode(jsonEncode(result.data)) as Data;
     } on FirebaseFunctionsException catch (e) {
       throw e.message ?? 'retry';

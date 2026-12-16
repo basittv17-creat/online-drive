@@ -116,7 +116,10 @@ async function run(db,id,x,t,admin=false){
           let state=status(o,t)
           const available=eligible(await user(who),u,r,t,c)
           if(!available&&['active','waiting'].includes(state))state='busy'
-          return {...o,who,state,available}
+          return {...o,who,state,available,
+            reconnectable:available&&o.tries<c.retries&&
+              (['rejected','declined'].includes(state)||state==='expired'&&o.state==='waiting')&&
+              (!o.last||t-o.last>=c.cooldown*1000)}
         }))
       }else{
         const d=await user(r.d)
@@ -214,6 +217,7 @@ async function run(db,id,x,t,admin=false){
     }
     if(op==='offer'){
       check(driver&&['invited','waiting'].includes(state)&&Number.isSafeInteger(x.price)&&x.price>0&&x.price!==o.price)
+      if(state==='waiting')o.previous=[...(o.previous||[]),o.price]
       o.price=x.price;o.state='active';o.until=t+c.ttl*1000
     }else if(op==='reconnect'){
       check(!driver&&['rejected','declined'].includes(state==='expired'&&o.state==='waiting'?'declined':state))

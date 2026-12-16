@@ -20,3 +20,14 @@ key.properties
 android/
 ios/
 *.private.json
+__pycache__/
+*.pyc
+.pub-cache/
+.tmp/
+.checks/
+*.dill
+*.mobileprovision
+*.pem
+*.key
+*.pfx
+*.private.plist

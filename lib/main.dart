@@ -50,12 +50,12 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
   DateTime pulse = DateTime(2000);
   String l(String a, String b) => ur ? a : b;
   Map<String, String> get vehicles => {
-    'bike': l('موٹر سائیکل', 'Bike'),
-    'rickshaw': l('رکشا', 'Rickshaw'),
-    'car': l('کار', 'Car'),
-    'van': l('سوزوکی / وین', 'Van'),
-    'bus': l('بس', 'Bus'),
-  };
+        'bike': l('موٹر سائیکل', 'Bike'),
+        'rickshaw': l('رکشا', 'Rickshaw'),
+        'car': l('کار', 'Car'),
+        'van': l('سوزوکی / وین', 'Van'),
+        'bus': l('بس', 'Bus'),
+      };
   String state(String s) =>
       <String, String>{
         'confirmed': l(
@@ -118,9 +118,8 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState s) {
     foreground = s == AppLifecycleState.resumed;
     if (s == AppLifecycleState.paused && online && driver) {
-      api
-          .send('presence', {'online': false})
-          .catchError((_) => <String, dynamic>{});
+      api.send(
+          'presence', {'online': false}).catchError((_) => <String, dynamic>{});
     }
     if (foreground && ready) refresh();
   }
@@ -138,8 +137,11 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
       ready = true;
       await refresh();
       timer = Timer.periodic(const Duration(seconds: 8), (_) {
-        if (foreground && !busy && page != 'settings' && page != 'history')
-          refresh();
+        if (foreground &&
+            !busy &&
+            (online ||
+                ride != null ||
+                (page != 'settings' && page != 'history'))) refresh();
       });
       if (!failed && me == null)
         await Future<void>.delayed(const Duration(milliseconds: 900));
@@ -169,10 +171,30 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
       final next = await api.send('view');
       if (!mounted || rev != revision) return;
       final old = ride?['id'];
+      final oldState = ride?['state'];
+      final oldOffers = ride?['offers'] as List? ?? [];
+      if (old != null &&
+          next['ride'] == null &&
+          oldState != null &&
+          oldState != 'searching') {
+        history = (await api.send('history'))['items'];
+        if (!mounted || rev != revision) return;
+        page = 'history';
+      }
       setState(() {
         data = next;
         failed = next['suspended'] == true;
         if (failed) failure = 'suspended';
+        if (rejected &&
+            ride?['offers'] != null &&
+            (ride!['offers'] as List).any((o) =>
+                o['state'] == 'active' &&
+                o['previous'] != null &&
+                !oldOffers.any((prior) =>
+                    prior['who'] == o['who'] &&
+                    prior['version'] == o['version']))) {
+          rejected = false;
+        }
         if (old != ride?['id']) {
           rejected = false;
           message.clear();
@@ -184,8 +206,8 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
           }
         }
         if (cities.isNotEmpty) {
-          city ??= cities.keys.first;
-          service ??= city;
+          if (!cities.containsKey(city)) city = cities.keys.first;
+          if (!cities.containsKey(service)) service = city;
         }
         final ids = [for (final r in data['requests'] ?? []) r['id']];
         roads.removeWhere((k, _) => !ids.contains(k));
@@ -278,8 +300,7 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
       if (![
         LocationPermission.always,
         LocationPermission.whileInUse,
-      ].contains(p))
-        throw 'denied';
+      ].contains(p)) throw 'denied';
       final pos = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           timeLimit: Duration(seconds: 10),
@@ -365,37 +386,37 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
               ),
       );
   Widget pair(Widget a, Widget b) => Row(
-    children: [
-      Expanded(child: a),
-      const SizedBox(width: 8),
-      Expanded(child: b),
-    ],
-  );
+        children: [
+          Expanded(child: a),
+          const SizedBox(width: 8),
+          Expanded(child: b),
+        ],
+      );
   Widget box(List<Widget> children) => Container(
-    margin: const EdgeInsets.symmetric(vertical: 7),
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(15),
-      border: Border.all(color: const Color(0xffdce7e0)),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: children,
-    ),
-  );
+        margin: const EdgeInsets.symmetric(vertical: 7),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(color: const Color(0xffdce7e0)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
+      );
   Widget status(String s) => Container(
-    padding: const EdgeInsets.all(9),
-    decoration: BoxDecoration(
-      color: const Color(0xffe5f4eb),
-      borderRadius: BorderRadius.circular(9),
-    ),
-    child: Text(
-      s,
-      textAlign: TextAlign.center,
-      style: const TextStyle(color: dark, fontWeight: FontWeight.bold),
-    ),
-  );
+        padding: const EdgeInsets.all(9),
+        decoration: BoxDecoration(
+          color: const Color(0xffe5f4eb),
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Text(
+          s,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: dark, fontWeight: FontWeight.bold),
+        ),
+      );
   Widget field(String title, TextEditingController c, {bool number = false}) =>
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
@@ -408,55 +429,57 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
         ),
       );
   Widget heading(String s) => Text(
-    s,
-    style: const TextStyle(
-      fontSize: 20,
-      fontWeight: FontWeight.bold,
-      color: dark,
-    ),
-  );
+        s,
+        style: const TextStyle(
+          fontSize: 20,
+          fontWeight: FontWeight.bold,
+          color: dark,
+        ),
+      );
   Widget money(Data r, int price) => Text(
-    fare(price, r['digits'], r['currency']),
-    textDirection: TextDirection.ltr,
-    style: const TextStyle(
-      fontSize: 25,
-      color: green,
-      fontWeight: FontWeight.bold,
-    ),
-  );
+        fare(price, r['digits'], r['currency']),
+        textDirection: TextDirection.ltr,
+        style: const TextStyle(
+          fontSize: 25,
+          color: green,
+          fontWeight: FontWeight.bold,
+        ),
+      );
   Widget dropdown(
     String title,
     String? value,
     Map values,
     ValueChanged<String> select,
-  ) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: DropdownButtonFormField<String>(
-      decoration: InputDecoration(labelText: title),
-      isExpanded: true,
-      value: values.containsKey(value) ? value : null,
-      items: [
-        for (final k in values.keys)
-          DropdownMenuItem<String>(value: k, child: Text(values[k].toString())),
-      ],
-      onChanged: (v) {
-        if (v != null) setState(() => select(v));
-      },
-    ),
-  );
+  ) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: DropdownButtonFormField<String>(
+          decoration: InputDecoration(labelText: title),
+          isExpanded: true,
+          value: values.containsKey(value) ? value : null,
+          items: [
+            for (final k in values.keys)
+              DropdownMenuItem<String>(
+                  value: k, child: Text(values[k].toString())),
+          ],
+          onChanged: (v) {
+            if (v != null) setState(() => select(v));
+          },
+        ),
+      );
   Widget get logo => Center(
-    child: Container(
-      width: 86,
-      height: 86,
-      margin: const EdgeInsets.all(20),
-      padding: const EdgeInsets.all(9),
-      decoration: BoxDecoration(
-        color: dark,
-        borderRadius: BorderRadius.circular(22),
-      ),
-      child: const CustomPaint(painter: DriveLogo()),
-    ),
-  );
+        child: Container(
+          width: 86,
+          height: 86,
+          margin: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(9),
+          decoration: BoxDecoration(
+            color: dark,
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: const CustomPaint(painter: DriveLogo()),
+        ),
+      );
   List<Widget> welcome() {
     final names = {
       for (final k in cities.keys)
@@ -530,14 +553,14 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
         names.isEmpty
             ? null
             : () => act('register', {
-                'name': name.text,
-                'role': role,
-                'city': city,
-                if (role == 'driver') ...{
-                  'service': service,
-                  'vehicle': vehicle,
-                },
-              }),
+                  'name': name.text,
+                  'role': role,
+                  'city': city,
+                  if (role == 'driver') ...{
+                    'service': service,
+                    'vehicle': vehicle,
+                  },
+                }),
       ),
       button(l('واپس', 'Back'), () => setState(() => role = null), true),
     ];
@@ -545,99 +568,99 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
 
   List get center => cities[me?['service']]?['center'] ?? [0, 0];
   List<Widget> passengerHome() => [
-    if (gps.isNotEmpty) status(gps),
-    Places(
-      center: from ?? center,
-      points: [from, to],
-      urdu: ur,
-      onPin: (p) => setState(() {
-        if (picking) {
-          from = p;
-        } else {
-          to = p;
-        }
-      }),
-    ),
-    pair(
-      button(
-        l('پک اپ مقام', 'Pickup'),
-        () => setState(() => picking = true),
-        !picking,
-      ),
-      button(
-        l('منزل', 'Destination'),
-        () => setState(() => picking = false),
-        picking,
-      ),
-    ),
-    pair(
-      Text(label(from), textDirection: TextDirection.ltr),
-      Text(label(to), textDirection: TextDirection.ltr),
-    ),
-    button(l('موجودہ مقام استعمال کریں', 'Use current location'), () async {
-      final p = await locate();
-      if (p != null && mounted) setState(() => from = p);
-    }, true),
-    Wrap(
-      spacing: 6,
-      children: [
-        for (final k in vehicles.keys)
-          ChoiceChip(
-            label: Text(vehicles[k]!),
-            selected: vehicle == k,
-            onSelected: (_) => setState(() => vehicle = k),
+        if (gps.isNotEmpty) status(gps),
+        Places(
+          center: from ?? center,
+          points: [from, to],
+          urdu: ur,
+          onPin: (p) => setState(() {
+            if (picking) {
+              from = p;
+            } else {
+              to = p;
+            }
+          }),
+        ),
+        pair(
+          button(
+            l('پک اپ مقام', 'Pickup'),
+            () => setState(() => picking = true),
+            !picking,
           ),
-      ],
-    ),
-    button(
-      l('رائیڈ تلاش کریں', 'Find a ride'),
-      from == null || to == null
-          ? null
-          : () async {
-              if (await confirm(
-                l(
-                  'پک اپ اور منزل درست ہیں؟',
-                  'Confirm pickup and destination?',
-                ),
-              )) {
-                await act('search', {
-                  'from': from,
-                  'to': to,
-                  'vehicle': vehicle,
-                });
-              }
-            },
-    ),
-  ];
-  List<Widget> driverHome() => [
-    pair(
-      button(l('آن لائن', 'Online'), () => presence(true), !online),
-      button(l('آف لائن', 'Offline'), () => presence(false), online),
-    ),
-    if (gps.isNotEmpty) status(gps),
-    if (!online) ...[
-      Places(
-        center: center,
-        points: [null, null, manual],
-        urdu: ur,
-        onPin: (p) => setState(() => manual = p),
-      ),
-      Text(
-        l(
-          'نقشے پر اپنا مقام منتخب کریں یا GPS استعمال کریں',
-          'Select your position or use GPS',
+          button(
+            l('منزل', 'Destination'),
+            () => setState(() => picking = false),
+            picking,
+          ),
         ),
-      ),
-      if (manual != null)
+        pair(
+          Text(label(from), textDirection: TextDirection.ltr),
+          Text(label(to), textDirection: TextDirection.ltr),
+        ),
+        button(l('موجودہ مقام استعمال کریں', 'Use current location'), () async {
+          final p = await locate();
+          if (p != null && mounted) setState(() => from = p);
+        }, true),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final k in vehicles.keys)
+              ChoiceChip(
+                label: Text(vehicles[k]!),
+                selected: vehicle == k,
+                onSelected: (_) => setState(() => vehicle = k),
+              ),
+          ],
+        ),
         button(
-          '${label(manual)} • GPS',
-          () => setState(() => manual = null),
-          true,
+          l('رائیڈ تلاش کریں', 'Find a ride'),
+          from == null || to == null
+              ? null
+              : () async {
+                  if (await confirm(
+                    l(
+                      'پک اپ اور منزل درست ہیں؟',
+                      'Confirm pickup and destination?',
+                    ),
+                  )) {
+                    await act('search', {
+                      'from': from,
+                      'to': to,
+                      'vehicle': vehicle,
+                    });
+                  }
+                },
         ),
-    ] else if (data['requests'].isEmpty)
-      status(l('نئی درخواست کا انتظار', 'Waiting for requests')),
-    for (final r in data['requests'] ?? []) request(r),
-  ];
+      ];
+  List<Widget> driverHome() => [
+        pair(
+          button(l('آن لائن', 'Online'), () => presence(true), !online),
+          button(l('آف لائن', 'Offline'), () => presence(false), online),
+        ),
+        if (gps.isNotEmpty) status(gps),
+        if (!online) ...[
+          Places(
+            center: center,
+            points: [null, null, manual],
+            urdu: ur,
+            onPin: (p) => setState(() => manual = p),
+          ),
+          Text(
+            l(
+              'نقشے پر اپنا مقام منتخب کریں یا GPS استعمال کریں',
+              'Select your position or use GPS',
+            ),
+          ),
+          if (manual != null)
+            button(
+              '${label(manual)} • GPS',
+              () => setState(() => manual = null),
+              true,
+            ),
+        ] else if (data['requests'].isEmpty)
+          status(l('نئی درخواست کا انتظار', 'Waiting for requests')),
+        for (final r in data['requests'] ?? []) request(r),
+      ];
   Widget request(Data r) {
     final Data o = r['offer'];
     final String id = r['id'];
@@ -656,7 +679,11 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
       if (road != null)
         for (int i = 0; i < 3; i++)
           Text(
-            '${[l("ڈرائیور سے مسافر", "To pickup"), l("مسافر سے منزل", "Trip"), l("کل", "Total")][i]}  ${(road[i] / 1000).toStringAsFixed(2)} km',
+            '${[
+              l("ڈرائیور سے مسافر", "To pickup"),
+              l("مسافر سے منزل", "Trip"),
+              l("کل", "Total")
+            ][i]}  ${(road[i] / 1000).toStringAsFixed(2)} km',
           )
       else ...[
         if (checked.contains(id))
@@ -697,8 +724,8 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
         waiting
             ? l('مسترد کریں', 'Decline')
             : o['state'] == 'active'
-            ? l('آفر واپس لیں', 'Withdraw')
-            : l('نظر انداز', 'Ignore'),
+                ? l('آفر واپس لیں', 'Withdraw')
+                : l('نظر انداز', 'Ignore'),
         () => act('withdraw', args),
         true,
       ),
@@ -754,6 +781,13 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
       Text(
         "${vehicles[r['vehicle']]} · ${o['distance'].toStringAsFixed(2)} km ${l('سیدھا فاصلہ', 'straight line')}",
       ),
+      if (o['previous'] != null) ...[
+        Text(l('پہلے مسترد شدہ کرایہ', 'Previously rejected fare')),
+        for (final amount in o['previous'])
+          Text(fare(amount, r['digits'], r['currency'])),
+        Text(l('نئی قیمت کے لیے آپ کی منظوری ضروری ہے',
+            'New price needs your approval')),
+      ],
       money(r, o['price']),
       Text(state(o['state'])),
       if (o['available'] != true)
@@ -763,8 +797,7 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
           button(l('قبول کریں', 'Accept'), () => act('accept', args)),
           button(l('مسترد کریں', 'Reject'), () => act('reject', args), true),
         )
-      else if (rejected &&
-          ['rejected', 'declined', 'expired'].contains(o['state']))
+      else if (rejected && o['reconnectable'] == true)
         button(
           l('دوبارہ رابطہ کریں', 'Reconnect'),
           () => act('reconnect', args),
@@ -838,69 +871,68 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
   }
 
   List<Widget> past() => [
-    heading(l('ہسٹری', 'History')),
-    if (history.isEmpty) Text(l('کوئی سفر نہیں', 'No rides')),
-    for (final r in history)
-      box([
-        status(state(r['state'])),
-        Text(
-          "${DateTime.fromMillisecondsSinceEpoch(r['t']).toLocal().toString().substring(0, 16)} · ${r['city']} · ${vehicles[r['vehicle']]}",
-        ),
-        if (r['price'] != null) money(r, r['price']),
-        if (r['state'] == 'completed') ...[
-          Text(
-            r['ack']
-                ? l('مسافر نے تصدیق کر دی', 'Passenger confirmed')
-                : l('مسافر کی تصدیق باقی', 'Passenger confirmation pending'),
-          ),
-          if (!driver && !r['ack'])
-            button(
-              l('تکمیل کی تصدیق', 'Confirm completion'),
-              () => act('ack', {'id': r['id']}),
+        heading(l('ہسٹری', 'History')),
+        if (history.isEmpty) Text(l('کوئی سفر نہیں', 'No rides')),
+        for (final r in history)
+          box([
+            status(state(r['state'])),
+            Text(
+              "${DateTime.fromMillisecondsSinceEpoch(r['t']).toLocal().toString().substring(0, 16)} · ${r['city']} · ${vehicles[r['vehicle']]}",
             ),
-        ],
-        button(l('مسئلے کی رپورٹ', 'Report issue'), () => report(r), true),
-        if (r['price'] != null &&
-            ['completed', 'cancelled'].contains(r['state']))
-          button(l('بلاک کریں', 'Block'), () async {
-            if (await confirm(
-              l('آئندہ رائیڈز روکیں؟', 'Block future matches?'),
-            ))
-              await act('block', {'id': r['id']});
-          }, true),
-      ]),
-  ];
+            if (r['price'] != null) money(r, r['price']),
+            if (r['state'] == 'completed') ...[
+              Text(
+                r['ack']
+                    ? l('مسافر نے تصدیق کر دی', 'Passenger confirmed')
+                    : l('مسافر کی تصدیق باقی',
+                        'Passenger confirmation pending'),
+              ),
+              if (!driver && !r['ack'])
+                button(
+                  l('تکمیل کی تصدیق', 'Confirm completion'),
+                  () => act('ack', {'id': r['id']}),
+                ),
+            ],
+            button(l('مسئلے کی رپورٹ', 'Report issue'), () => report(r), true),
+            if (r['price'] != null &&
+                ['completed', 'cancelled'].contains(r['state']))
+              button(l('بلاک کریں', 'Block'), () async {
+                if (await confirm(
+                  l('آئندہ رائیڈز روکیں؟', 'Block future matches?'),
+                )) await act('block', {'id': r['id']});
+              }, true),
+          ]),
+      ];
   List<Widget> settings() => [
-    heading(me?['name'] ?? ''),
-    Text('ID  ${api.uid}', textDirection: TextDirection.ltr),
-    Text(
-      l(
-        'گمنام اکاؤنٹ ہے۔ ایپ ہٹانے یا فون بدلنے پر واپسی کی ضمانت نہیں۔',
-        'Anonymous account. Reinstalling or switching phones may lose access.',
-      ),
-    ),
-    heading(l('رازداری', 'Privacy')),
-    Text(
-      l(
-        'مقام صرف تلاش، آن لائن دستیابی اور سفر کے لیے ہے۔ متعلقہ صارفین ہی تفصیل دیکھتے ہیں۔ سفر ختم ہوتے ہی چیٹ اور سفر کے پن ہٹا دیے جاتے ہیں۔ ہسٹری اور شکایات محدود مدت کے لیے محفوظ ہیں۔',
-        'Location is used for matching, availability and travel. Only relevant users see details. Trip pins and chat are cleared at trip end. History and reports have limited retention.',
-      ),
-    ),
-    button(
-      l('ہسٹری، رپورٹ اور بلاک', 'History, report and block'),
-      () => act('history'),
-      true,
-    ),
-    button(l('اکاؤنٹ حذف کریں', 'Delete account'), () async {
-      if (await confirm(
-        l(
-          'اکاؤنٹ اور ذاتی ڈیٹا مستقل حذف کریں؟',
-          'Permanently delete account and personal data?',
+        heading(me?['name'] ?? ''),
+        Text('ID  ${api.uid}', textDirection: TextDirection.ltr),
+        Text(
+          l(
+            'گمنام اکاؤنٹ ہے۔ ایپ ہٹانے یا فون بدلنے پر واپسی کی ضمانت نہیں۔',
+            'Anonymous account. Reinstalling or switching phones may lose access.',
+          ),
         ),
-      ))
-        await act('delete');
-    }, true),
-  ];
+        heading(l('رازداری', 'Privacy')),
+        Text(
+          l(
+            'مقام صرف تلاش، آن لائن دستیابی اور سفر کے لیے ہے۔ متعلقہ صارفین ہی تفصیل دیکھتے ہیں۔ سفر ختم ہوتے ہی چیٹ اور سفر کے پن ہٹا دیے جاتے ہیں۔ ہسٹری اور شکایات محدود مدت کے لیے محفوظ ہیں۔',
+            'Location is used for matching, availability and travel. Only relevant users see details. Trip pins and chat are cleared at trip end. History and reports have limited retention.',
+          ),
+        ),
+        button(
+          l('ہسٹری، رپورٹ اور بلاک', 'History, report and block'),
+          () => act('history'),
+          true,
+        ),
+        button(l('اکاؤنٹ حذف کریں', 'Delete account'), () async {
+          if (await confirm(
+            l(
+              'اکاؤنٹ اور ذاتی ڈیٹا مستقل حذف کریں؟',
+              'Permanently delete account and personal data?',
+            ),
+          )) await act('delete');
+        }, true),
+      ];
   List<Widget> content() {
     if (loading) return [logo, const LinearProgressIndicator()];
     if (failed)
@@ -935,6 +967,7 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
       supportedLocales: const [Locale('ur'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: ThemeData(
+        splashFactory: InkRipple.splashFactory,
         colorScheme: ColorScheme.fromSeed(
           seedColor: green,
         ).copyWith(primary: green),
@@ -1019,10 +1052,10 @@ class _DriveState extends State<Drive> with WidgetsBindingObserver {
                 selectedIndex: page == 'history'
                     ? 2
                     : page == 'settings'
-                    ? 3
-                    : page == 'offers'
-                    ? 1
-                    : 0,
+                        ? 3
+                        : page == 'offers'
+                            ? 1
+                            : 0,
                 onDestinationSelected: (i) {
                   if (i == 2) {
                     act('history');

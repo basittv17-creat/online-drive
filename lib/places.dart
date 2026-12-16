@@ -58,11 +58,11 @@ class Places extends StatelessWidget {
                     onTapDown: onPin == null
                         ? null
                         : (e) => onPin!([
-                            origin.latitude +
-                                (.5 - e.localPosition.dy / h) * .08,
-                            origin.longitude +
-                                (e.localPosition.dx / w - .5) * .1,
-                          ]),
+                              origin.latitude +
+                                  (.5 - e.localPosition.dy / h) * .08,
+                              origin.longitude +
+                                  (e.localPosition.dx / w - .5) * .1,
+                            ]),
                     child: Stack(
                       clipBehavior: Clip.hardEdge,
                       children: [
@@ -71,15 +71,13 @@ class Places extends StatelessWidget {
                         ),
                         for (final pin in pins)
                           Positioned(
-                            left:
-                                w *
+                            left: w *
                                     (.5 +
                                         (pin.position.longitude -
                                                 origin.longitude) /
                                             .1) -
                                 14,
-                            top:
-                                h *
+                            top: h *
                                     (.5 -
                                         (pin.position.latitude -
                                                 origin.latitude) /

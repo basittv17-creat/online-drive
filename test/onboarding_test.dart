@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:online_drive/main.dart';
+import 'package:online_drive/places.dart';
 import 'package:online_drive/gateway.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -59,6 +60,25 @@ void main() {
         ]),
       );
       expect(find.text(driver ? 'Online' : 'Pickup'), findsOneWidget);
+      if (!driver) {
+        final map = find.byType(Places);
+        await tester.ensureVisible(map);
+        await tester.tap(map);
+        await tester.pumpAndSettle();
+        expect(find.text('31.52000, 74.35000'), findsOneWidget);
+        await tester.tap(find.text('Destination'));
+        await tester.pumpAndSettle();
+        await tester.tapAt(tester.getCenter(map) + const Offset(20, 20));
+        await tester.pumpAndSettle();
+        final findRide = find.text('Find a ride');
+        await tester.ensureVisible(findRide);
+        await tester.pumpAndSettle();
+        await tester.tap(findRide);
+        await tester.pumpAndSettle();
+        expect(find.text('Confirm pickup and destination?'), findsOneWidget);
+        await tester.tap(find.text('No'));
+        await tester.pumpAndSettle();
+      }
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }

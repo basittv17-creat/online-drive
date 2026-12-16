@@ -52,6 +52,7 @@ test('reconnect must be accepted by driver at same fare',async()=>{
 test('changed price needs fresh consent',async()=>{
   const {waiting,act,view}=await setup()
   await waiting();await act('offer',{price:40000,version:4})
+  a.deepEqual((await view()).offers[0].previous,[30000])
   await a.rejects(act('accept',{version:5}))
   await act('accept',{price:40000,version:5});a.equal((await view()).price,40000)
 })

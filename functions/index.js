@@ -13,6 +13,7 @@ const {road}=require('./routes')
 initializeApp()
 const db=getFirestore()
 const emulator=process.env.FUNCTIONS_EMULATOR==='true'
+const paidRoutes=!emulator&&process.env.ROUTES_ENABLED==='true'
 const ref=k=>db.doc(k)
 const query=(path,filters)=>filters.reduce((q,args)=>q.where(...args),db.collection(path))
 async function counts(){
@@ -22,13 +23,20 @@ async function counts(){
     tally('rides',['state','in',live]),tally('rides',['state','==','completed']),tally('reports')])
   return {drivers,passengers,ongoing,completed,reports}
 }
-exports.drive=onCall({enforceAppCheck:!emulator,maxInstances:4,timeoutSeconds:25},async req=>{
+exports.drive=onCall({secrets:paidRoutes?['ROUTES_KEY']:[],enforceAppCheck:!emulator,maxInstances:4,timeoutSeconds:25},async req=>{
   const id=req.auth?.uid,x=req.data
   if(!id)throw new HttpsError('unauthenticated','login')
   if(typeof x?.op!=='string'||JSON.stringify(x).length>16000)throw new HttpsError('invalid-argument','invalid')
   const admin=req.auth.token.admin===true
   if(!emulator&&!admin&&req.auth.token.pilot!==true)throw new HttpsError('permission-denied','pilot')
   try{
+    // Count denied state changes too. Keep the limiter separate from rollbacks.
+    await db.runTransaction(async tx=>{
+      const meter=ref('limits/'+id),limit=(await tx.get(meter)).data(),now=Date.now()
+      const n=limit?.until>now?limit.n+1:1
+      if(n>60)throw Error('limit')
+      tx.set(meter,{n,until:n===1?now+60000:limit.until})
+    })
     if(!emulator&&x.op==='presence'&&x.online===true){
       if(!x.session||(await getDatabase().ref('connections/'+id).get()).val()!==x.session)
         throw Error('stale')
@@ -36,9 +44,6 @@ exports.drive=onCall({enforceAppCheck:!emulator,maxInstances:4,timeoutSeconds:25
     const result=await db.runTransaction(async tx=>{
       const t=Date.now(),writes=[],events=[]
       const get=async k=>(await tx.get(ref(k))).data()
-      const meter='limits/'+id,limit=await get(meter)
-      const n=limit?.until>t?limit.n+1:1
-      if(n>60)throw Error('limit')
       if(await get('erasures/'+id))throw Error('deleted')
       const adapter={get,uuid:randomUUID,counts,
         put:(k,v)=>writes.push(()=>tx.set(ref(k),v)),
@@ -51,13 +56,12 @@ exports.drive=onCall({enforceAppCheck:!emulator,maxInstances:4,timeoutSeconds:25
         notify:(u,event)=>{if(u.token)events.push({to:u.id,event,t})}
       }
       const value=await run(adapter,id,x,t,admin)
-      tx.set(ref(meter),{n,until:n===1?t+60000:limit.until})
       for(const write of writes)write()
       for(const event of events)tx.create(db.collection('events').doc(),event)
       return value
     })
     if(result.route){
-      const distances=await road(result.route,process.env.ROUTES_ENABLED==='true'?process.env.ROUTES_KEY:null)
+      const distances=await road(result.route,paidRoutes?process.env.ROUTES_KEY:null)
       if(!distances)return {road:null}
       return db.runTransaction(async tx=>{
         const doc=ref('rides/'+x.id),r=(await tx.get(doc)).data()
@@ -66,7 +70,7 @@ exports.drive=onCall({enforceAppCheck:!emulator,maxInstances:4,timeoutSeconds:25
         o.road=distances;tx.update(doc,{offers:r.offers});return {road:distances}
       })
     }
-    console.info('drive', {operation:x.op.slice(0,20).replace(/[^a-z]/g,''),bytes:JSON.stringify(result).length})
+    console.info('drive', {operation:x.op,bytes:Buffer.byteLength(JSON.stringify(result))})
     return result
   }catch(e){
     const known=['location','area','busy','stale','expired','register','invalid','limit','missing','forbidden','suspended','deleted']
