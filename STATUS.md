@@ -1,27 +1,34 @@
-# Online Drive 1.0.0 • Source status
+# Online Drive 1.0.0 · Source status
 
-The original Urdu command, design HTML and historical ZIP remain unchanged. Start future sessions from the latest main commit and read the Urdu command before editing.
+**Source scope complete (100%)** for the controlled prototype defined in the Urdu master command. This percentage counts implementation only. Live provider configuration, native compilation, device qualification, release and publication are separate and have no completion credit here.
 
-| Area | Implementation and evidence |
+Verified source snapshot on main through 1ed9d3222296dbd6679e595f426496636232ac24. All 100 tracked project files outside MASTER_COMMAND matched the local source by Git blob hash before this documentation update. The original master command, design HTML and historical archive remain unchanged. Start the next session by reading the latest main branch and Urdu command.
+
+## Implemented scope
+
+| Area | Source coverage |
 |---|---|
-| Registration | Shared Flutter screens, anonymous login adapter, Urdu and English, persisted identity, minimal form widget tests |
-| Location | Permission fallback, manual grid and Google Maps pins, service circles, on-demand Routes integration, integer road-leg tests |
-| Matching | City, vehicle, heartbeat, blocks, ten-driver groups, exclusions, expiry, daily caps |
-| Fare and reconnect | Versioned consent, retained previous price, rejection, withdrawal, decline, timeout, new price and competing confirmations |
-| Trip | Participant-only text, FCM outbox, arrival, departure, destination, cash completion, acknowledgement, cancellation and history |
-| Privacy | Server-only data, scoped connection rules, reporting, blocking, suspension, deletion worker, retention, privacy and deletion pages |
-| Owner | Role-gated dashboard, account management, city configuration, case review audit, counts, route usage, external console links |
-| Platforms | Reproducible native source generator. Actual Android and iOS folders are generated locally and excluded from Git. |
+| Android and iOS | Kotlin and Swift hosts, Gradle and Xcode projects, CocoaPods, launcher resources from the approved SVG, foreground location, push entitlement and optional client settings. Flutter 3.32.8 template attribution is in FLUTTER_LICENSE. |
+| Entry and identity | Urdu and English Flutter screens, minimal role-specific registration, anonymous sign-in and saved installation identity. One role per installation. |
+| Passenger | Permission fallback, manual pickup and destination pins, Maps adapter, vehicle selection, search, offers, rejection archive and reconnect. |
+| Driver | Online presence, heartbeat expiry, disconnect handling, available requests, two route legs and total, fare entry, ignore, withdrawal, original-price acceptance or revised offer. |
+| Booking | Server clock, city and vehicle eligibility, spatial shortlist, nearest ten per group, disjoint searches, configurable expiry, cooldowns and limits, integer cash amounts, single transactional reservation and retry guards. |
+| Ride and chat | Arrival, travel, destination, direct cash completion, passenger acknowledgement, cancellation, history, complaints, private text, minimal FCM outbox and foreground refresh. Ended rides lose pins and messages. |
+| Security and privacy | Authenticated callable, production App Check, pilot and admin claims, restrictive database rules, block and suspension checks, deletion queue, retention cleanup and bilingual public information pages. |
+| Owner and costs | Restricted paginated owner console, complaint review log, area and search settings, daily route counter, request limits, structured operation metrics and monitoring links. |
 
-## Checks run
+## Source checks run
 
-- 13 Node tests passed. A separate loopback HTTP pilot scenario reached a confirmed ride.
-- Dart analysis of lib, test and the cash checker reported no issues. 24 standalone currency checks passed.
-- Three headless tests passed with the Flutter test engine, including both registration modes, manual pickup and destination selection and the cash unit test. The first run lacked the ink sparkle shader. The app uses the built-in ripple effect and the rerun passed.
-- Auth, Firestore and Realtime Database emulators passed the integration scenario, including a concurrent acceptance race, direct access denials, reporting, blocking, disconnect handling, cancellation and identity cleanup. The full Functions emulator could not bind its Unix socket. The final harness served the exported callable through Express on loopback HTTP and validated anonymous tokens with Auth. Disconnect and scheduled cleanup events ran in process. App Check, FCM transport and cloud trigger delivery were not exercised.
-- Android and iOS template transformations passed fixture checks with and without optional client settings. The native generator was not run end to end. The environment stopped Flutter version discovery on a metadata access attempt. Analysis and headless tests used the standalone Dart and test engine tools. Repeat server and emulator runs also passed on the declared Node 22 runtime.
-- The owner web module passed syntax checking and an isolated Chromium test covering access denial, escaped account names, moderation, review, configuration, sign-out and the public pages. Live owner sign-in, provider credentials, live GPS, maps, routes and device notifications remain unverified. The production defaults keep pilot access restricted and no city active.
+- Node 22 passed all 17 domain tests. Cases include concurrency, stale and withdrawn offers, driver filtering beyond 300 records, rejected groups, reconnect outcomes, revised price consent, duplicate chat and search protection, moderation paging, quotas and revocation.
+- Dart analysis of lib, test and the cash checker reported no issues. All 24 standalone currency checks passed.
+- Four headless Flutter tests passed with the standalone engine. These covered fare units, both registration modes, manual map selection, waiting on reconnect, revised fare approval and sending a participant message. Only a temporary test kernel was generated.
+- The loopback HTTP integration suite passed against Auth, Firestore and Realtime Database emulators. It exercised token verification, rule denials, simultaneous accept requests, replayed notification events, duplicate chat, cancellation, reporting, blocking, disconnect and deletion. The Functions emulator's Unix socket was unavailable. The exported callable ran on local Express and the trigger handlers were invoked in process.
+- A Chromium test with mocked provider transport passed access denial, escaped account names, moderation, review, configuration, sign-out and both public pages.
+- Native source checks passed for XML, plists, bundle identifiers, entitlements, required permissions, icon dimensions and RGB encoding, absent client files, fixture client files, mismatched bundle rejection and overwrite protection. SDK wrapper staging and shell syntax checks passed. No Android or Apple application was compiled.
 
-## Continuation
+## External stages deferred by the owner
 
-Verify platform generation on an approved Flutter host. Verify App Check enforcement, actual Functions trigger delivery, live owner authentication and restricted provider integrations in an authorized environment. Reassess polling, retention, candidate caps and region-specific requirements before wider use. Keep app packaging, mobile tests and publication separate. No release package, paid service activation or deployment has been performed.
+1. Supply separate authorized development and production Firebase projects, approved package registrations, Auth providers, restricted mobile client files, owner and pilot claims, App Check registrations, FCM and APNs credentials. Use README.md and tool/config.example.json. Local defaults require no real account.
+2. Configure restricted Maps SDK keys and the server-only Routes secret after approval. Maps defaults to the marked simulation. Missing routes never produce invented distances. Real route usage, quotas, provider terms, regional settings and spending alerts need owner review.
+3. Apply database rules, indexes, trigger and cleanup configuration and hosting only in an authorized environment. Verify live identity, notification delivery and provider behavior separately. No production city is enabled by default.
+4. Native builds, mobile testing, network and load testing, public safety and legal review, signing and store publication remain separate. No APK, AAB, IPA, release build, deployment or billing activation was performed.
