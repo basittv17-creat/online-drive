@@ -1,0 +1,85 @@
+const test=require('node:test')
+const a=require('node:assert/strict')
+const {memory}=require('./pilot')
+const {settings,km}=require('./engine')
+const city='PK_LHE',from=[31.52,74.35],to=[31.55,74.36],vehicle='car'
+async function setup(n=1){
+  const db=memory()
+  let time=1750000000000
+  const call=(id,op,x={})=>db.call(id,{op,...x},time)
+  const register=(id,role='passenger',options={})=>call(id,'register',{role,city,service:city,name:id,vehicle,...options})
+  await register('p')
+  for(let i=0;i<n;i++){
+    await register('d'+i,'driver')
+    await call('d'+i,'presence',{pos:[from[0]+i/1000,from[1]],online:true})
+  }
+  const search=(id='p')=>call(id,'search',{from,to,vehicle})
+  await search()
+  const view=async (id='p')=>(await call(id,'view')).ride
+  const id=(await view()).id
+  const act=(op,options={},who='d0')=>call(['offer','withdraw','advance','route'].includes(op)?who:'p',op,{id,who,price:30000,version:op==='offer'?1:2,...options})
+  const waiting=async()=>{await act('offer');await act('reject');await act('reconnect',{version:3})}
+  return {...db,id,view,act,call,search,register,waiting,tick:s=>time+=s*1000}
+}
+test('10 nearest then disjoint group and rejected archive',async()=>{
+  const {act,view,tick,call}=await setup(13)
+  for(let i=0;i<10;i++){await act('offer',{},'d'+i);await act('reject',{},'d'+i)}
+  a.equal((await view()).offers.length,10)
+  a.equal((await call('d10','view')).requests.length,0)
+  tick(6);await act('more')
+  a.equal((await call('d10','view')).requests.length,1)
+  a.equal((await call('d1','view')).requests.length,0)
+})
+test('competing confirmations, participant chat, cash completion and acknowledgement',async()=>{
+  const {act,view,call,id,events}=await setup(2)
+  await act('offer');await act('offer',{},'d1')
+  const result=await Promise.allSettled([act('accept'),act('accept',{},'d1')])
+  a.equal(result.filter(r=>r.status==='fulfilled').length,1)
+  a.equal(events.filter(e=>e[1]==='confirmed').length,2)
+  await a.rejects(call('d1','chat',{id,text:'x'}))
+  await act('chat',{text:'سلام'})
+  a.equal((await view('d0')).messages[0].text,'سلام')
+  for(const state of ['confirmed','arrived','travelling','destination'])await act('advance',{state})
+  await act('ack');a.equal((await call('p','history')).items[0].ack,true)
+  a.equal(await view('d0'),undefined);await a.rejects(act('chat',{text:'late'}))
+})
+test('reconnect must be accepted by driver at same fare',async()=>{
+  const {waiting,view,call,id}=await setup()
+  await waiting();a.equal((await view()).state,'searching')
+  await call('d0','accept',{id,version:4,price:30000})
+  a.equal((await view()).state,'confirmed')
+})
+test('changed price needs fresh consent',async()=>{
+  const {waiting,act,view}=await setup()
+  await waiting();await act('offer',{price:40000,version:4})
+  await a.rejects(act('accept',{version:5}))
+  await act('accept',{price:40000,version:5});a.equal((await view()).price,40000)
+})
+test('decline, cooldown, timeout and lost heartbeat',async()=>{
+  const {waiting,act,view,tick}=await setup()
+  await waiting();await act('withdraw',{version:4})
+  await a.rejects(act('reconnect',{version:5}))
+  tick(61);await act('reconnect',{version:5});tick(41)
+  const o=(await view()).offers[0];a.equal(o.state,'expired');a.equal(o.available,false)
+})
+test('single reservation across passengers',async()=>{
+  const {act,register,search,view,call}=await setup()
+  await register('q');await search('q');const id=(await view('q')).id
+  await act('offer');await act('offer',{id});await act('accept')
+  await a.rejects(call('q','accept',{id,who:'d0',price:30000,version:2}))
+  a.equal((await view('q')).offers[0].state,'busy')
+})
+test('cancel, revoke, report, block and delete',async()=>{
+  const {act,call,rows,id,view}=await setup()
+  await act('offer');await act('accept');await act('cancel')
+  a.equal(rows.get('rides/'+id).from,null)
+  await act('report',{text:'test'});await act('block');await call('p','delete')
+  a.equal((await call('p','view')).me,undefined)
+  a.equal(await view('d0'),undefined)
+})
+test('invalid settings, GPS, roles and stale requests',async()=>{
+  const {call,act,tick,view}=await setup()
+  a.throws(()=>settings({groups:999}));a.equal(km(from,from),0)
+  await a.rejects(call('p','admin'));await a.rejects(call('d0','presence',{online:true,pos:[91,0]}))
+  tick(76);await a.rejects(act('offer'));tick(901);a.equal(await view(),undefined)
+})
