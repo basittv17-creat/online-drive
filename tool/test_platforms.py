@@ -1,48 +1,59 @@
-"""Exercise native transformations on local SDK fixture text only."""
-import os
-from pathlib import Path
+"""Validate the checked-in hosts and exercise both configuration paths offline."""
+import json
 import plistlib
-import runpy
-import shutil
+import struct
 import tempfile
-from unittest.mock import patch
-import xml.etree.ElementTree as ET
+from pathlib import Path
+from xml.etree import ElementTree as ET
+from platforms import ROOT, stage
 
-templates = Path(os.environ["FLUTTER_ROOT"]) / "packages/flutter_tools/templates/app"
-script = Path(__file__).with_name("platforms.py").resolve()
-
-def fixture(args, check):
-    project = Path(args[-1])
-    files = {
-      "android/app/src/main/AndroidManifest.xml": "android.tmpl/app/src/main/AndroidManifest.xml.tmpl",
-      "android/app/build.gradle.kts": "android-kotlin.tmpl/app/build.gradle.kts.tmpl",
-      "android/settings.gradle.kts": "android.tmpl/settings.gradle.kts.tmpl",
-      "ios/Runner/Info.plist": "ios.tmpl/Runner/Info.plist.tmpl",
-      "ios/Runner/AppDelegate.swift": "ios-swift.tmpl/Runner/AppDelegate.swift",
-      "ios/Runner.xcodeproj/project.pbxproj": "ios-swift.tmpl/Runner.xcodeproj/project.pbxproj.tmpl",
-    }
-    (project/"android/app/src/debug").mkdir(parents=True)
-    for dest,source in files.items():
-        p=project/dest
-        p.parent.mkdir(parents=True,exist_ok=True)
-        p.write_text((templates/source).read_text().replace("{{projectName}}","online_drive"))
-
-for configured in (False,True):
-    with tempfile.TemporaryDirectory() as folder:
-        root=Path(folder)
-        (root/"tool").mkdir()
-        copy=shutil.copy(script, root/"tool")
-        stub=root/"fixture"
-        stub.write_text("fixture")
-        env=({k:str(stub) for k in ["ANDROID_FIREBASE_JSON","IOS_FIREBASE_PLIST","IOS_MAPS_KEY","ANDROID_MAPS_KEY"]}
-             if configured else {})
-        with patch.dict(os.environ,env,clear=True),patch("subprocess.run",side_effect=fixture):
-            runpy.run_path(copy)
-        manifest=ET.parse(root/"android/app/src/main/AndroidManifest.xml")
-        assert len(manifest.findall("uses-permission"))==4
-        assert bool(manifest.findall("application/meta-data[@{http://schemas.android.com/apk/res/android}name='com.google.android.geo.API_KEY']"))==configured
-        info=plistlib.loads((root/"ios/Runner/Info.plist").read_bytes())
-        assert ("DriveMapsKey" in info)==configured
-        assert info["NSLocationWhenInUseUsageDescription"]
-        assert ("GoogleService-Info.plist" in (root/"ios/Runner.xcodeproj/project.pbxproj").read_text())==configured
-print("Native template checks passed with and without configuration")
+android = ROOT / "android"
+ios = ROOT / "ios"
+for base in (android, ios):
+    for f in base.rglob("*"):
+        if not f.is_file() or f.suffix not in (".xml", ".plist", ".entitlements", ".storyboard",
+                                                ".xcsettings", ".xcscheme", ".xcworkspacedata"):
+            continue
+        ET.parse(f)
+for folder in ["mdpi","hdpi","xhdpi","xxhdpi","xxxhdpi"]:
+    assert (android/f"app/src/main/res/mipmap-{folder}/ic_launcher.png").is_file()
+manifest = ET.parse(android/"app/src/main/AndroidManifest.xml")
+ns = "{http://schemas.android.com/apk/res/android}"
+assert {p.get(ns+"name").split(".")[-1] for p in manifest.findall("uses-permission")} == {
+    "INTERNET","ACCESS_FINE_LOCATION","ACCESS_COARSE_LOCATION","POST_NOTIFICATIONS"}
+assert manifest.find("application").get(ns+"usesCleartextTraffic") is None
+assert 'com.basittv17.online_drive' in (android/"app/build.gradle.kts").read_text()
+plist = plistlib.loads((ios/"Runner/Info.plist").read_bytes())
+assert plist["NSLocationWhenInUseUsageDescription"] and plist["UIBackgroundModes"] == ["remote-notification"]
+assert plist["DriveMapsKey"] == "$(IOS_MAPS_KEY)"
+project = (ios/"Runner.xcodeproj/project.pbxproj").read_text()
+assert "com.basittv17.onlineDrive" in project and "{{" not in project
+assert project.count("CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;") == 3
+for catalog in (ios/"Runner/Assets.xcassets").glob("*/Contents.json"):
+    for image in json.loads(catalog.read_text())["images"]:
+        size = int(float(image.get("size","86").split("x")[0])*int(image["scale"][0]))
+        png = (catalog.parent/image["filename"]).read_bytes()
+        assert struct.unpack(">II", png[16:24]) == (size,size) and png[25] == 2
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    for folder in ("android/app","ios/Runner","ios/Flutter"):
+        (root/folder).mkdir(parents=True)
+    assert stage(root,{}) == 0
+    (root/"ios-client").write_bytes(plistlib.dumps({"BUNDLE_ID":"com.basittv17.onlineDrive"}))
+    (root/"android-client").write_text(json.dumps({"client":[{"client_info":{"android_client_info":{
+        "package_name":"com.basittv17.online_drive"}}}]}))
+    env = {"IOS_FIREBASE_PLIST":root/"ios-client","ANDROID_FIREBASE_JSON":root/"android-client",
+           "IOS_MAPS_KEY":"dummy-client-value"}
+    assert stage(root,env) == stage(root,env) == 3
+    try:
+        stage(root,{**env, "IOS_MAPS_KEY":"different-fixture"})
+        raise AssertionError("overwrote existing configuration")
+    except FileExistsError:
+        pass
+    (root/"ios-client").write_bytes(plistlib.dumps({"BUNDLE_ID":"other.app"}))
+    try:
+        stage(root,env)
+        raise AssertionError("accepted a mismatched client")
+    except ValueError:
+        pass
+print("Native source, resources, foreground permissions and private configuration checks passed")

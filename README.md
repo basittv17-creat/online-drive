@@ -21,9 +21,11 @@ For a disposable local API use `node functions/pilot.js`. It binds only to 127.0
 
 ## Native source
 
-Run `python3 tool/platforms.py` once in a clean checkout with Flutter 3.32.8 available. The generator uses flutter create --no-pub in a temporary directory, preserves the shared application and refuses to overwrite existing platform folders. It configures Android API 23+, iOS 15+, foreground location, notifications, map provider startup and optional Firebase client files. The tentative application identifiers are com.basittv17.online_drive and com.basittv17.onlineDrive. Confirm the generated identifiers with the owner before creating platform registrations.
+Android and iOS application source, launcher assets, Xcode project, workspaces, CocoaPods setup and Gradle scripts are checked in. These hosts use Flutter 3.32.8 templates under FLUTTER_LICENSE. Identifiers are com.basittv17.online_drive and com.basittv17.onlineDrive pending owner confirmation.
 
-The generated android and ios folders are ignored because they may contain restricted configuration. Maintain platform edits in the generator. To change configuration, use a fresh working copy. Optional environment variables ANDROID_FIREBASE_JSON and IOS_FIREBASE_PLIST point to client configuration files stored outside Git. ANDROID_MAPS_KEY and IOS_MAPS_KEY must be app-specific and restricted to the correct SDK, signing certificate and package or bundle ID. Use MAPS=true only with configured native keys. No Routes server key belongs in a client.
+Run `python3 tool/platforms.py` with FLUTTER_ROOT set to stage the SDK's local Gradle wrapper JAR. This step never regenerates project files. The script optionally validates and copies ANDROID_FIREBASE_JSON and IOS_FIREBASE_PLIST from private paths. Existing different files are preserved. Android applies Google services only with a local client file. CocoaPods attaches the iOS client resource during integration. For a credential-free local pilot omit both files.
+
+Set IOS_MAPS_KEY when staging to write an ignored Private.xcconfig. Gradle reads ANDROID_MAPS_KEY from the local environment or private user Gradle properties. Restrict these keys by application identifier, certificate and SDK. Enable MAPS only when configured. Keep the Routes secret exclusively on the server. Use a separate checkout per environment and never stage generated credentials. The debug entitlement is for development APNs.
 
 ## Controlled Firebase configuration
 

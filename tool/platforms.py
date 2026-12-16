@@ -1,78 +1,51 @@
-"""Generate native source from the installed Flutter SDK, without compiling."""
+"""Stage optional private client inputs without regenerating native source."""
+from pathlib import Path
 import os
+import json
 import plistlib
 import re
 import shutil
-import subprocess
-import tempfile
-from pathlib import Path
-from xml.sax.saxutils import escape
 
-root = Path(__file__).resolve().parents[1]
-org = "com.basittv17"
-android = root / "android"
-ios = root / "ios"
-if android.exists() or ios.exists():
-    raise SystemExit("Existing platform folders preserved. Run in a clean checkout.")
+ROOT = Path(__file__).resolve().parents[1]
 
-with tempfile.TemporaryDirectory() as tmp:
-    app = Path(tmp) / "online_drive"
-    subprocess.run(["flutter", "create", "--no-pub", "--org", org,
-                    "--platforms=android,ios", str(app)], check=True)
-    manifest = app / "android/app/src/main/AndroidManifest.xml"
-    text = manifest.read_text().replace('android:label="online_drive"', 'android:label="Online Drive"')
-    permissions = ["INTERNET", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "POST_NOTIFICATIONS"]
-    text = text.replace("<application", "".join(
-        f'<uses-permission android:name="android.permission.{k}"/>\n    ' for k in permissions) + "<application", 1)
-    key = os.getenv("ANDROID_MAPS_KEY")
-    if key:
-        text = text.replace("</application>", '<meta-data android:name="com.google.android.geo.API_KEY" android:value="' +
-                            escape(key) + '"/>\n    </application>')
-    manifest.write_text(text)
-    debug = app / "android/app/src/debug/AndroidManifest.xml"
-    debug.write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
-                     '<uses-permission android:name="android.permission.INTERNET"/>'
-                     '<application android:usesCleartextTraffic="true"/></manifest>')
-    gradle = app / "android/app/build.gradle.kts"
-    gradle.write_text(re.sub(r'minSdk = .*', 'minSdk = maxOf(23, flutter.minSdkVersion)', gradle.read_text()))
-    if os.getenv("ANDROID_FIREBASE_JSON"):
-        shutil.copyfile(os.environ["ANDROID_FIREBASE_JSON"], gradle.parent / "google-services.json")
-        for file, suffix in [(app / "android/settings.gradle.kts", ' version "4.4.2" apply false'), (gradle, '')]:
-            file.write_text(file.read_text().replace('plugins {','plugins {\n    id("com.google.gms.google-services")'+suffix,1))
-    runner = app / "ios/Runner"
-    path = runner / "Info.plist"
-    info = plistlib.loads(path.read_bytes())
-    info.update(CFBundleDisplayName="Online Drive",
-                NSLocationWhenInUseUsageDescription="Select your pickup or share your position during driver availability.",
-                UIBackgroundModes=["remote-notification"])
-    if os.getenv("IOS_MAPS_KEY"):
-        info["DriveMapsKey"] = os.environ["IOS_MAPS_KEY"]
-        delegate = runner / "AppDelegate.swift"
-        swift = delegate.read_text()
-        swift, count = re.subn(r'(-> Bool\s*\{)', r'\1\n    GMSServices.provideAPIKey(Bundle.main.object(forInfoDictionaryKey: "DriveMapsKey") as! String)', swift, count=1)
-        if count != 1:
-            raise SystemExit("Unsupported Flutter AppDelegate template")
-        delegate.write_text("import GoogleMaps\n" + swift)
-    path.write_bytes(plistlib.dumps(info))
-    if os.getenv("IOS_FIREBASE_PLIST"):
-        shutil.copyfile(os.environ["IOS_FIREBASE_PLIST"], runner / "GoogleService-Info.plist")
-    project = app / "ios/Runner.xcodeproj/project.pbxproj"
-    if os.getenv("IOS_FIREBASE_PLIST"):
-        content = project.read_text()
-        entries = {
-            "/* Begin PBXBuildFile section */": 'A42DF00C0000000000000001 = {isa = PBXBuildFile; fileRef = A42DF00C0000000000000002; };',
-            "/* Begin PBXFileReference section */": 'A42DF00C0000000000000002 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };',
-            "97C147021CF9000F007C117D /* Info.plist */,": "A42DF00C0000000000000002,",
-            "3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */,": "A42DF00C0000000000000001,",
-        }
-        for anchor, value in entries.items():
-            if content.count(anchor) != 1:
-                raise SystemExit("Unsupported Xcode template, use Flutter 3.32.8")
-            content = content.replace(anchor, anchor + "\n\t\t\t\t" + value)
-        (runner / "Runner.entitlements").write_bytes(plistlib.dumps({"aps-environment": "development"}))
-        content = content.replace("INFOPLIST_FILE = Runner/Info.plist;",
-            "INFOPLIST_FILE = Runner/Info.plist;\n\t\t\t\tCODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;")
-        project.write_text(content)
-    project.write_text(re.sub(r'IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;', 'IPHONEOS_DEPLOYMENT_TARGET = 15.0;', project.read_text()))
-    for target in (android, ios):
-        shutil.copytree(app / target.name, target)
+
+def stage(root, env):
+    files = {}
+    if env.get("ANDROID_FIREBASE_JSON"):
+        data = Path(env["ANDROID_FIREBASE_JSON"]).read_bytes()
+        clients = json.loads(data)["client"]
+        if not any(c["client_info"].get("android_client_info", {}).get("package_name")
+                   == "com.basittv17.online_drive" for c in clients):
+            raise ValueError("Android Firebase package mismatch")
+        files["android/app/google-services.json"] = data
+    if env.get("IOS_FIREBASE_PLIST"):
+        data = Path(env["IOS_FIREBASE_PLIST"]).read_bytes()
+        if plistlib.loads(data).get("BUNDLE_ID") != "com.basittv17.onlineDrive":
+            raise ValueError("iOS Firebase bundle mismatch")
+        files["ios/Runner/GoogleService-Info.plist"] = data
+    if env.get("IOS_MAPS_KEY"):
+        key = env["IOS_MAPS_KEY"]
+        if not re.fullmatch("[A-Za-z0-9_-]{12,128}", key):
+            raise ValueError("Invalid client key format")
+        files["ios/Flutter/Private.xcconfig"] = f"IOS_MAPS_KEY = {key}\n".encode()
+    for name, data in files.items():
+        dest = root / name
+        if dest.exists() and dest.read_bytes() != data:
+            raise FileExistsError(f"Existing private file preserved: {name}")
+    for name, data in files.items():
+        dest = root / name
+        if not dest.exists():
+            with dest.open("xb") as output:
+                dest.chmod(0o600)
+                output.write(data)
+    if env.get("FLUTTER_ROOT"):
+        wrapper = "gradle/wrapper/gradle-wrapper.jar"
+        source = Path(env["FLUTTER_ROOT"]) / "bin/cache/artifacts/gradle_wrapper" / wrapper
+        dest = root / "android" / wrapper
+        if source.is_file() and not dest.exists():
+            shutil.copyfile(source, dest)
+    return len(files)
+
+
+if __name__ == "__main__":
+    print(f"Validated {stage(ROOT, os.environ)} private client files.")
